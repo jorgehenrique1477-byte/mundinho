@@ -1540,7 +1540,7 @@
       toolbarEl.innerHTML = '';
       var inside = !!(typeof P1 !== 'undefined' && P1.inside);
       ITEMS.forEach(function(it){
-        if(it.id !== 'walk' && !!it.home !== inside) return; // dentro da casa: só móveis; fora: só itens da ilha
+        if(it.id !== 'walk' && it.id !== 'computer' && !!it.home !== inside) return; // dentro da casa: só móveis; fora: só itens da ilha — exceção: o Computador aparece nos dois (fora, entre Automóvel e Celeiro)
         var b = document.createElement('button');
         b.type = 'button'; b.className = 'tool' + (it.id==='walk' ? ' walk' : '');
         b.dataset.item = it.id;
@@ -1636,7 +1636,7 @@
       var it = itemById[id]; if(!it || !it.build) return false;
       var cur = it.cur || 'heart';
       if(!remote){
-        if(it.home && !P1.inside){ sndDeny(); toast('Esse móvel é pra dentro da casinha — entra nela pra mobiliar'); return false; }
+        if(it.home && id !== 'computer' && !P1.inside){ sndDeny(); toast('Esse móvel é pra dentro da casinha — entra nela pra mobiliar'); return false; }
         if(!it.home && P1.inside){ sndDeny(); toast('Isso é pro quintal da ilha — sai da casinha pra colocar'); return false; }
         if(cur === 'coin' ? G.coins < it.cost : G.hearts < it.cost){
           sndDeny();
@@ -4669,6 +4669,639 @@
     window.addEventListener('orientationchange', function(){ setTimeout(fitScreen, 80); });
     if(window.visualViewport) window.visualViewport.addEventListener('resize', fitScreen);
     fitScreen();
+  })();
+  </script>
+  <script>
+  (function(){
+    "use strict";
+    /* ============================================================
+       PACOTE v6 — pedidos 1 a 15
+       1 primeira pessoa · 2 mundo quadrado em chunks com grade
+       3 personagens/animais menos "balão" (proporções alongadas)
+       4 vacas no curral + galinhas no poleiro, cocho e milho
+       5 colisão em paredes, árvores, bancos, animais, postes
+       6 estrada de pedra caminhável + remover caminho nativo
+       7 várias casas, chunk, editor de casa com câmera focada
+         (pintura, tijolo, telhado, piso, varanda, porta, janela,
+          lâmpadas) e interior editável
+       8 banquinho: senta de verdade, trava o andar, câmera atrás
+         dos dois com céu, pôr do sol e aves
+       9 muro, casa de 2 andares, carro e computador
+       10 computador em 1ª pessoa: loja online, pesquisa, lojinha
+       11 entrega do Cupido em ~15s com caixa na porta
+       12 música: fundos lofi/chill gerados no aparelho (faixas
+          comerciais de artistas não podem ser embutidas)
+       13 celeiro construível e personalizável
+       14 câmera independente: segue só o jogador local
+       15 ciclo: 8 min de dia, 5 min de noite, em loop
+       ============================================================ */
+    function $(id){ return document.getElementById(id); }
+    function el(tag, cls, html){ var e=document.createElement(tag); if(cls) e.className=cls; if(html!=null) e.innerHTML=html; return e; }
+    var style = el('style'); style.textContent = [
+      '.v6-panel{position:fixed;inset:0;display:none;place-items:center;z-index:40;padding:1rem;background:rgba(30,26,48,.45)}',
+      '.v6-panel.show{display:grid}',
+      '.v6-card{width:min(560px,94vw);max-height:88dvh;overflow-y:auto;background:#fffbf0;border-radius:22px;box-shadow:0 14px 40px rgba(0,0,0,.25);padding:1.05rem 1.1rem 1.15rem;position:relative;font-family:Quicksand,system-ui,sans-serif;color:#43302e}',
+      '.v6-card h2{margin:0 2.2rem .3rem 0;font-family:"Baloo 2",sans-serif;font-size:1.4rem}',
+      '.v6-card p.sub{margin:.2rem 0 .7rem;color:#7a655f;font-weight:600;font-size:.88rem}',
+      '.v6-card h4{margin:.8rem 0 .35rem;font-family:"Baloo 2",sans-serif}',
+      '.v6-grid{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}',
+      '.v6-grid label{font-size:.76rem;font-weight:800;color:#7a655f;display:grid;gap:.22rem}',
+      '.v6-grid select,.v6-grid input{border:2px solid #e7d8c6;border-radius:11px;padding:.45rem .55rem;font-weight:700;font-family:inherit;background:#fff;width:100%;min-height:2.35rem}',
+      '.v6-tabs{display:flex;gap:.4rem;flex-wrap:wrap;margin:.4rem 0 .6rem}',
+      '.v6-tab{border:2px solid #eadfcd;background:#fff;border-radius:999px;padding:.38rem .8rem;font-weight:800;cursor:pointer;font-family:inherit}',
+      '.v6-tab.on{background:#ffe1a8;border-color:#f5b942}',
+      '.v6-row{display:flex;align-items:center;gap:.55rem;background:#fff;border:2px solid #f0e4cf;border-radius:12px;padding:.45rem .55rem;margin-bottom:.4rem}',
+      '.v6-row .info{flex:1}.v6-row .info b{display:block;font-size:.9rem}.v6-row .info small{color:#7a655f;font-weight:600}',
+      '.v6-buy{border:0;border-radius:10px;padding:.45rem .75rem;background:#58a05c;color:#fff;font-family:"Baloo 2",sans-serif;font-weight:700;cursor:pointer}',
+      '.v6-buy:disabled{opacity:.4}',
+      '#fp-vignette{position:fixed;inset:0;pointer-events:none;z-index:8;box-shadow:inset 0 0 90px rgba(20,16,40,.35);display:none}',
+      'body.fp #fp-vignette{display:block}',
+      '#cycle-pill{white-space:nowrap}',
+      '.icon-btn.v6-on{background:#fff6da;border-color:#f5b942}'
+    ].join('\n');
+    document.head.appendChild(style);
+    var vig = el('div'); vig.id='fp-vignette'; document.body.appendChild(vig);
+
+    /* ---------- estado v6 ---------- */
+    G.camMode = 'follow1';           // 'follow1' | 'first' | 'bench'
+    G.lookYaw = 0; G.lookPitch = 0;
+    G.cycleStart = Date.now();
+    G.troughFullUntil = 0; G.cornUntil = 0;
+    G.pendingBox = null;
+    G.barnCfg = { cor:'#c0392b', telhado:'#7a4a2b', tamanho:'medio' };
+    G.barnPos = null;
+    G.houseCfg.floor = '#b07a4f'; G.houseCfg.floorCor = '#b07a4f';
+    G.houseCfg.varanda = 'simples'; G.houseCfg.porta = 'classica'; G.houseCfg.janela = 'quadrada'; G.houseCfg.lampadas = true;
+    G.chunk = 'centro';
+    if(typeof toast !== 'function'){ window.toast = function(){}; }
+
+    /* ---------- 3. proporções menos balão ---------- */
+    [P1, P2].forEach(function(p){ if(p && p.mesh){ p.mesh.scale.set(0.84, 1.07, 0.88); } });
+    if(typeof cupid !== 'undefined' && cupid) cupid.scale.set(0.7, 0.9, 0.74);
+    function slimAnimals(){
+      if(typeof animals === 'undefined') return;
+      animals.forEach(function(a){
+        var inner = a.mesh && a.mesh.children && a.mesh.children[0];
+        if(inner && !inner.userData.slim){ inner.userData.slim = 1; inner.scale.set(0.88, 1.02, 0.94); }
+      });
+    }
+
+    /* ---------- 2. mundo QUADRADO em chunks ---------- */
+    var HALF = 44, CHUNK = 22;
+    var squareGroup = new THREE.Group();
+    (function buildSquare(){
+      var grass = new THREE.Mesh(new THREE.BoxGeometry(HALF*2, 0.3, HALF*2), new THREE.MeshStandardMaterial({ color:0x7cc463, roughness:1, flatShading:true }));
+      grass.position.y = -0.16; grass.receiveShadow = true; squareGroup.add(grass);
+      var borderM = new THREE.MeshStandardMaterial({ color:0xd9cbb2, roughness:1, flatShading:true });
+      [[0,-HALF-0.6,HALF*2+2.4,1.2],[0,HALF+0.6,HALF*2+2.4,1.2],[-HALF-0.6,0,1.2,HALF*2],[HALF+0.6,0,1.2,HALF*2]].forEach(function(b){
+        var m = new THREE.Mesh(new THREE.BoxGeometry(b[2], 0.34, b[3]), borderM);
+        m.position.set(b[0], -0.02, b[1]); squareGroup.add(m);
+      });
+      world.add(squareGroup);
+    })();
+    var gridHelper = null;
+    function showGrid(on){
+      if(on && !gridHelper){
+        gridHelper = new THREE.GridHelper(HALF*2, 8, 0xffffff, 0xffffff);
+        gridHelper.material.transparent = true; gridHelper.material.opacity = 0.28;
+        gridHelper.position.y = 0.06; world.add(gridHelper);
+      }
+      if(gridHelper) gridHelper.visible = !!on;
+    }
+    var bp = $('build-panel');
+    if(bp){ new MutationObserver(function(){ showGrid(bp.classList.contains('open')); }).observe(bp, { attributes:true, attributeFilter:['class'] }); }
+    function chunkCenter(name){
+      var map = { 'centro':[0,0], 'norte':[0,-33], 'sul':[0,33], 'leste':[33,0], 'oeste':[-33,0], 'nordeste':[33,-33], 'noroeste':[-33,-33], 'sudeste':[33,33], 'sudoeste':[-33,33], 'fazenda':[-22,22], 'lago':[22,22], 'praia':[22,-22], 'bosque':[-22,-22] };
+      return map[name] || [P1.x, P1.z];
+    }
+    /* limites quadrados + colisão completa (5) */
+    var _collideV6 = collide;
+    collide = function(p){
+      if(p.inShopInterior || p.inside){ _collideV6(p); return; }
+      p.x = Math.max(-HALF+1, Math.min(HALF-1, p.x));
+      p.z = Math.max(-HALF+1, Math.min(HALF-1, p.z));
+      if(!p.inBoat){
+        var pd = Math.hypot(p.x-POND.x, p.z-POND.z);
+        if(pd < POND.r+0.35 && pd > 0.01){ var push=(POND.r+0.35)/pd; p.x = POND.x+(p.x-POND.x)*push; p.z = POND.z+(p.z-POND.z)*push; }
+      }
+      for(var i=0;i<colliders.length;i++){
+        var c = colliders[i]; if(!c.r) continue;
+        var dx=p.x-c.x, dz=p.z-c.z, cd=Math.hypot(dx,dz), min=c.r+0.42;
+        if(cd<min && cd>0.001){ p.x=c.x+dx/cd*min; p.z=c.z+dz/cd*min; }
+      }
+      if(typeof animals !== 'undefined'){
+        animals.forEach(function(a){
+          if(a.inside !== p.inside) return;
+          var r = a.kind==='cow' ? 1.15 : 0.55;
+          var dx=p.x-a.x, dz=p.z-a.z, d=Math.hypot(dx,dz);
+          if(d < r+0.4 && d>0.001){ p.x = a.x+dx/d*(r+0.4); p.z = a.z+dz/d*(r+0.4); }
+        });
+      }
+    };
+    var _spotFreeV6 = spotFree;
+    spotFree = function(x,z,r){
+      if(typeof P1!=='undefined' && P1.inside) return _spotFreeV6(x,z,r);
+      if(Math.abs(x) > HALF-1.4 || Math.abs(z) > HALF-1.4) return false;
+      if(Math.hypot(x-POND.x, z-POND.z) < POND.r+0.7) return false;
+      for(var i=0;i<colliders.length;i++){ var c=colliders[i]; if(c.r && Math.hypot(x-c.x,z-c.z) < c.r+r) return false; }
+      return true;
+    };
+    /* banquinho trava o andar (8) */
+    var _moveLocalV6 = moveLocal;
+    moveLocal = function(p, ix, iz, dt){ if(G.onBench){ p.speed = 0; return; } _moveLocalV6(p, ix, iz, dt); };
+
+    /* ---------- 6+9. itens novos: estrada, muro, casa 2 andares, carro, computador, celeiro ---------- */
+    function clay(color, rough){ return new THREE.MeshStandardMaterial({ color:color, roughness:(rough==null?0.9:rough), flatShading:true }); }
+    function makeRoad(){ var g=new THREE.Group(); var s=new THREE.Mesh(new THREE.BoxGeometry(2.3,0.07,2.3), clay(0xcfc3ab,1)); s.position.y=0.035; s.receiveShadow=true; g.add(s); var b=new THREE.Mesh(new THREE.BoxGeometry(2.3,0.09,0.18), clay(0xb8a888,1)); b.position.set(0,0.04,1.06); g.add(b); var b2=b.clone(); b2.position.z=-1.06; g.add(b2); return g; }
+    function makeWall(){ var g=new THREE.Group(); var w=new THREE.Mesh(new THREE.BoxGeometry(2.4,1.5,0.35), clay(0xb0563a,0.95)); w.position.y=0.75; w.castShadow=true; g.add(w); var cap=new THREE.Mesh(new THREE.BoxGeometry(2.5,0.14,0.45), clay(0x8a5a3b,0.95)); cap.position.y=1.56; g.add(cap); [-1.05,1.05].forEach(function(x){ var p=new THREE.Mesh(new THREE.BoxGeometry(0.3,1.7,0.42), clay(0x9a4a30,0.95)); p.position.set(x,0.85,0); g.add(p); }); return g; }
+    function makeTallHouse(){
+      var g=new THREE.Group();
+      var walls=new THREE.Mesh(new THREE.BoxGeometry(4.2,4.6,3.6), clay(0xfff3dd,0.95)); walls.position.y=2.3; walls.castShadow=true; g.add(walls);
+      var band=new THREE.Mesh(new THREE.BoxGeometry(4.3,0.18,3.7), clay(0xe2725b,0.9)); band.position.y=2.3; g.add(band);
+      var roof=new THREE.Mesh(new THREE.ConeGeometry(3.4,1.6,4), clay(0x51749c,0.9)); roof.position.y=5.4; roof.rotation.y=Math.PI/4; roof.scale.set(1.15,1,0.95); roof.castShadow=true; g.add(roof);
+      var door=new THREE.Mesh(new THREE.BoxGeometry(0.85,1.5,0.08), clay(0x6b4a3a,0.9)); door.position.set(0.6,0.75,1.84); g.add(door);
+      var winM=new THREE.MeshStandardMaterial({ color:0xfff0b8, emissive:0xffca66, emissiveIntensity:0.5, roughness:0.4, flatShading:true });
+      [[-1.2,1.35],[-1.2,3.4],[1.2,3.4]].forEach(function(p){ var w=new THREE.Mesh(new THREE.BoxGeometry(0.85,0.85,0.08), winM); w.position.set(p[0],p[1],1.84); g.add(w); });
+      var balc=new THREE.Mesh(new THREE.BoxGeometry(2.0,0.12,0.7), clay(0xb07a4f,0.95)); balc.position.set(0,2.85,2.1); g.add(balc);
+      return g;
+    }
+    function makeCar(){
+      var g=new THREE.Group();
+      var body=new THREE.Mesh(new THREE.BoxGeometry(2.6,0.55,1.3), clay(0xe85d5d,0.6)); body.position.y=0.55; body.castShadow=true; g.add(body);
+      var cab=new THREE.Mesh(new THREE.BoxGeometry(1.4,0.5,1.15), clay(0x9fd8ef,0.35)); cab.position.set(-0.1,1.05,0); g.add(cab);
+      [[-0.85,-0.68],[0.85,-0.68],[-0.85,0.68],[0.85,0.68]].forEach(function(p){ var w=new THREE.Mesh(new THREE.CylinderGeometry(0.30,0.30,0.16,12), clay(0x2b2b30,0.7)); w.rotation.x=Math.PI/2; w.position.set(p[0],0.30,p[1]); g.add(w); });
+      [-0.62,0.62].forEach(function(z){ var h=new THREE.Mesh(new THREE.SphereGeometry(0.09,7,6), new THREE.MeshStandardMaterial({ color:0xfff2b0, emissive:0xffd76e, emissiveIntensity:0.9 })); h.position.set(1.32,0.6,z); g.add(h); });
+      g.userData.isCar = true; return g;
+    }
+    function makeComputer(){
+      var g=new THREE.Group();
+      var desk=new THREE.Mesh(new THREE.BoxGeometry(1.5,0.08,0.7), clay(0x8a5a3b,0.9)); desk.position.y=0.72; g.add(desk);
+      [[-0.65,-0.28],[0.65,-0.28],[-0.65,0.28],[0.65,0.28]].forEach(function(p){ var l=new THREE.Mesh(new THREE.BoxGeometry(0.07,0.72,0.07), clay(0x6b4a3a,0.9)); l.position.set(p[0],0.36,p[1]); g.add(l); });
+      var mon=new THREE.Mesh(new THREE.BoxGeometry(0.95,0.6,0.06), clay(0x2b2b33,0.5)); mon.position.set(0,1.15,-0.12); mon.castShadow=true; g.add(mon);
+      var scr=new THREE.Mesh(new THREE.BoxGeometry(0.85,0.5,0.02), new THREE.MeshStandardMaterial({ color:0x7fd4ff, emissive:0x3d9bd6, emissiveIntensity:0.9, roughness:0.3 })); scr.position.set(0,1.15,-0.08); g.add(scr);
+      var kb=new THREE.Mesh(new THREE.BoxGeometry(0.7,0.04,0.24), clay(0xeeeeee,0.6)); kb.position.set(0,0.78,0.12); g.add(kb);
+      g.userData.isComputer = true; return g;
+    }
+    function makeBarn(){
+      var cfg = G.barnCfg; var s = cfg.tamanho==='grande'?1.3:cfg.tamanho==='pequeno'?0.8:1;
+      var g=new THREE.Group();
+      var col = parseInt(String(cfg.cor).replace('#',''),16), roofC = parseInt(String(cfg.telhado).replace('#',''),16);
+      var walls=new THREE.Mesh(new THREE.BoxGeometry(4.6*s,2.8*s,3.8*s), clay(col,0.95)); walls.position.y=1.4*s; walls.castShadow=true; g.add(walls);
+      var roof=new THREE.Mesh(new THREE.ConeGeometry(3.9*s,1.6*s,4), clay(roofC,0.9)); roof.position.y=3.6*s; roof.rotation.y=Math.PI/4; roof.scale.set(1.12,1,0.94); roof.castShadow=true; g.add(roof);
+      var door=new THREE.Mesh(new THREE.BoxGeometry(1.5*s,1.9*s,0.09), clay(0x6b4a3a,0.9)); door.position.set(0,0.95*s,1.92*s); g.add(door);
+      var cross=new THREE.Mesh(new THREE.BoxGeometry(1.5*s,0.12,0.11), clay(0xffffff,0.8)); cross.position.set(0,0.95*s,1.94*s); cross.rotation.z=0.7; g.add(cross);
+      var cross2=cross.clone(); cross2.rotation.z=-0.7; g.add(cross2);
+      var win=new THREE.Mesh(new THREE.BoxGeometry(0.7,0.7,0.08), clay(0xfff0b8,0.7)); win.position.set(0,2.25*s,1.92*s); g.add(win);
+      g.userData.isBarn = true; return g;
+    }
+    ITEMS.push(
+      { id:'road', name:'Estrada de pedra', cost:2, swatch:'#cfc3ab', build:makeRoad },
+      { id:'wall', name:'Muro', cost:6, swatch:'#b0563a', build:makeWall },
+      { id:'tallhouse', name:'Casa 2 andares', cost:90, cur:'coin', swatch:'#51749c', build:makeTallHouse },
+      { id:'car', name:'Automóvel', cost:120, cur:'coin', swatch:'#e85d5d', build:makeCar },
+      { id:'computer', name:'Computador', cost:45, cur:'coin', home:true, swatch:'#7fd4ff', build:makeComputer },
+      { id:'barn', name:'Celeiro', cost:70, cur:'coin', swatch:'#c0392b', build:makeBarn }
+    );
+    ITEMS.forEach(function(it){ itemById[it.id]=it; });
+    buildToolbar(); selectItem(null);
+    var _irV6 = itemRadius;
+    itemRadius = function(id){ if(id==='road') return 0.01; if(id==='wall') return 0.8; if(id==='tallhouse') return 2.6; if(id==='car') return 1.4; if(id==='barn') return 2.7; if(id==='computer') return 0.7; return _irV6(id); };
+    var _placeV6 = placeItem;
+    placeItem = function(id,x,z,rot,remote){
+      var ok = _placeV6(id,x,z,rot,remote);
+      if(ok){
+        var uid = id+'@'+x.toFixed(1)+','+z.toFixed(1); var obj = placedById[uid];
+        if(id==='road') removeColliderNear(x,z);
+        if(id==='barn'){ G.barnPos = { x:x, z:z }; if(typeof ENTERABLES!=='undefined') ENTERABLES.push({ x:x, z:z, type:'Celeiro' }); }
+        if(id==='tallhouse' && typeof ENTERABLES!=='undefined') ENTERABLES.push({ x:x, z:z, type:'Casa de 2 andares' });
+        if(id==='computer') toast(P1.inside ? 'Computador instalado! Chega perto dele dentro da casa e toca em Usar o computador.' : 'Computador instalado! Chega perto dele e toca em Usar o computador.');
+      }
+      return ok;
+    };
+    /* remover caminho nativo de pedras */
+    function clearNativePath(){
+      var removed = 0;
+      var toRemove = [];
+      world.traverse(function(o){
+        if(o.isMesh && o.geometry && o.geometry.type==='CylinderGeometry' && Math.abs(o.position.y-0.05)<0.03){
+          var wx=o.getWorldPosition(new THREE.Vector3());
+          if(wx.x>-8 && wx.x<8 && wx.z>-7 && wx.z<12) toRemove.push(o);
+        }
+      });
+      toRemove.forEach(function(o){ if(o.parent) o.parent.remove(o); removed++; });
+      toast(removed ? 'Caminho de pedra nativo removido! Agora vocês desenham a estrada do jeito de vocês.' : 'O caminho nativo já foi removido.');
+      if(typeof sndPop==='function') sndPop();
+    }
+
+    /* ---------- 4. curral das vacas, poleiro das galinhas, cocho e milho ---------- */
+    var PEN = { x0:-27, x1:-15, z0:12.5, z1:21.5 };
+    var COOP_POS = { x:24, z:-20 };
+    var cornMeshes = [], troughHay = null;
+    (function buildCoopAndTrough(){
+      var g = new THREE.Group();
+      var coop = new THREE.Mesh(new THREE.BoxGeometry(3.2,1.5,2.2), clay(0xc98d54,0.95)); coop.position.set(COOP_POS.x,0.75,COOP_POS.z); coop.castShadow=true; g.add(coop);
+      var roof = new THREE.Mesh(new THREE.ConeGeometry(2.6,1.0,4), clay(0x8a5a3b,0.9)); roof.position.set(COOP_POS.x,2.0,COOP_POS.z); roof.rotation.y=Math.PI/4; g.add(roof);
+      for(var i=0;i<3;i++){
+        var perch = new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,2.6,6), clay(0x8a5a3b,0.9));
+        perch.rotation.z = Math.PI/2; perch.position.set(COOP_POS.x, 0.55+i*0.42, COOP_POS.z+1.7); g.add(perch);
+        [-1.2,1.2].forEach(function(x){ var leg=new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.06,0.55+i*0.42,6), clay(0x8a5a3b,0.9)); leg.position.set(COOP_POS.x+x,(0.55+i*0.42)/2,COOP_POS.z+1.7); g.add(leg); });
+      }
+      var label = makeLabel('Poleiro das galinhas'); label.position.set(COOP_POS.x,3.1,COOP_POS.z); label.scale.set(3.6,1,1); g.add(label);
+      addCollider(COOP_POS.x, COOP_POS.z, 1.9);
+      var trough = new THREE.Mesh(new THREE.BoxGeometry(2.0,0.45,0.7), clay(0x8a5a3b,0.95)); trough.position.set(-21,0.22,14.2); g.add(trough);
+      troughHay = new THREE.Mesh(new THREE.BoxGeometry(1.8,0.22,0.5), clay(0xf5d76e,1)); troughHay.position.set(-21,0.5,14.2); troughHay.visible=false; g.add(troughHay);
+      var tl = makeLabel('Cocho das vacas'); tl.position.set(-21,1.6,14.2); tl.scale.set(3,0.85,1); g.add(tl);
+      world.add(g);
+      for(var c=0;c<14;c++){ var cm=new THREE.Mesh(new THREE.SphereGeometry(0.07,6,5), clay(0xf5c542,0.7)); cm.visible=false; world.add(cm); cornMeshes.push(cm); }
+    })();
+    function fillTrough(){
+      G.troughFullUntil = Date.now()+45000; if(troughHay) troughHay.visible = true;
+      animals.forEach(function(a){ if(a.kind==='cow'){ a.needs.hunger=100; a.happy=Math.min(100,a.happy+15); a.tx=-21+ (Math.random()*2-1); a.tz=15.4; } });
+      G.coins += 4; toast('Cocho cheio! As vacas vêm comer e vocês ganham +4 moedinhas pelo cuidado.'); if(typeof afterEconomyChange==='function') afterEconomyChange();
+    }
+    function scatterCorn(){
+      G.cornUntil = Date.now()+30000;
+      cornMeshes.forEach(function(cm,i){ cm.visible=true; cm.position.set(COOP_POS.x+(Math.random()*4-2), 0.09, COOP_POS.z+2.2+(Math.random()*2.5-1)); });
+      animals.forEach(function(a){ if(a.kind==='chicken'){ a.needs.hunger=100; a.happy=Math.min(100,a.happy+12); a.tx=COOP_POS.x; a.tz=COOP_POS.z+2.4; } });
+      G.coins += 3; toast('Milho espalhado no poleiro! As galinhas vêm ciscar. +3 moedinhas.'); if(typeof afterEconomyChange==='function') afterEconomyChange();
+    }
+
+    /* ---------- aves no céu (8) ---------- */
+    var birds = [];
+    (function buildBirds(){
+      for(var i=0;i<6;i++){
+        var b = new THREE.Group();
+        var wm = clay(0x4a4a55,0.8);
+        var w1=new THREE.Mesh(new THREE.ConeGeometry(0.16,0.7,3), wm); w1.rotation.z=1.2; w1.position.x=-0.3; b.add(w1);
+        var w2=new THREE.Mesh(new THREE.ConeGeometry(0.16,0.7,3), wm); w2.rotation.z=-1.2; w2.position.x=0.3; b.add(w2);
+        b.userData={ w1:w1, w2:w2, off:i*9, speed:2.2+Math.random()*1.4, h:13+Math.random()*5 };
+        b.position.set(-70+i*8, b.userData.h, -30+i*10); world.add(b); birds.push(b);
+      }
+    })();
+
+    /* ---------- botões novos no trilho de ícones ---------- */
+    var dock = $('dock');
+    function dockBtn(id, label, svg, fn){
+      var b = el('button','icon-btn'); b.id=id; b.type='button'; b.title=label; b.setAttribute('aria-label',label); b.innerHTML=svg;
+      b.addEventListener('click', fn); if(dock) dock.appendChild(b); return b;
+    }
+    var camBtn = dockBtn('cam-btn','Câmera: 1ª pessoa / só em mim','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>', function(){
+      if(G.camMode==='first'){ G.camMode='follow1'; document.body.classList.remove('fp'); camBtn.classList.remove('v6-on'); toast('Câmera normal — seguindo só você, sem seguir o outro jogador.'); }
+      else { G.camMode='first'; document.body.classList.add('fp'); camBtn.classList.add('v6-on'); toast('Primeira pessoa! Arrasta na tela pra olhar em volta. Toca no ícone de novo pra voltar.'); if(P1.mesh) P1.mesh.visible = true; }
+    });
+    var pcBtn = dockBtn('pc-btn','Computador','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20.5h6M12 16.5v4"/></svg>', function(){ openPC(); });
+    var houseEdBtn = dockBtn('houseed-btn','Editar casa e celeiro','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>', function(){ openHouseEditor(); });
+    var musicBtn = dockBtn('music-btn','Música','<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5.5L21 3.5V16"/><circle cx="6.5" cy="18" r="2.7"/><circle cx="18.5" cy="16" r="2.7"/></svg>', function(){ openMusic(); });
+    /* botões contextuais extras */
+    var actions = $('actions');
+    function ctxBtn(id, text, fn){ var b=el('button','pill ctx-btn',text); b.id=id; b.type='button'; b.addEventListener('click',fn); if(actions) actions.appendChild(b); return b; }
+    var pcUseBtn = ctxBtn('pcuse-btn','Usar o computador', function(){ openPC(); });
+    var troughBtn = ctxBtn('trough-btn','Encher o cocho das vacas', fillTrough);
+    var cornBtn = ctxBtn('corn-btn','Jogar milho pras galinhas', scatterCorn);
+    var boxBtn = ctxBtn('box-btn','Abrir a encomenda', function(){
+      if(!G.pendingBox) return;
+      var name = G.pendingBox; G.pendingBox = null; boxBtn.classList.remove('show');
+      toast('Encomenda aberta: ' + name + '! Aproveitem.');
+      if(typeof sndPickup==='function') sndPickup();
+      if(typeof burstHearts==='function') burstHearts(P1.x,1.2,P1.z,6,0xf5b942);
+    });
+    var clearPathBtn = null;
+    if(bp){
+      var slot = $('build-slot') || bp;
+      clearPathBtn = el('button','mode-btn','Remover caminho de pedra nativo'); clearPathBtn.type='button';
+      clearPathBtn.style.margin = '.35rem 0';
+      clearPathBtn.addEventListener('click', clearNativePath);
+      slot.appendChild(clearPathBtn);
+    }
+    /* relógio do ciclo no topo */
+    var topLeft = $('top-left');
+    var cyclePill = el('span','pill','☀ Dia'); cyclePill.id='cycle-pill'; if(topLeft) topLeft.appendChild(cyclePill);
+
+    /* ---------- 11. entrega do Cupido (~15s) ---------- */
+    var delivery = null;
+    function scheduleDelivery(itemName){
+      toast('Pedido feito! O Cupido entrega na porta da casa em uns 15 segundos…');
+      setTimeout(function(){
+        var hp = (typeof world!=='undefined' && world.userData.housePos) || { x:-8.5, z:-6.5 };
+        var flyer = new THREE.Group();
+        var bd = new THREE.Mesh(new THREE.SphereGeometry(0.32,10,8), clay(0xffe3ec,0.7)); bd.position.y=0.5; flyer.add(bd);
+        var hd = new THREE.Mesh(new THREE.SphereGeometry(0.24,10,8), clay(0xffd9b3,0.6)); hd.position.y=1.05; flyer.add(hd);
+        [-1,1].forEach(function(s){ var w=new THREE.Mesh(new THREE.ConeGeometry(0.22,0.7,4), clay(0xffffff,0.9)); w.position.set(s*0.34,0.75,-0.1); w.rotation.z=s*0.6; flyer.add(w); });
+        var box = new THREE.Mesh(new THREE.BoxGeometry(0.55,0.45,0.55), clay(0xc98d54,0.9)); box.position.y=0.05; flyer.add(box);
+        flyer.position.set(hp.x+18, 9, hp.z+14); world.add(flyer);
+        delivery = { mesh:flyer, t:0, tx:hp.x+1.8, tz:hp.z+3.2, name:itemName, box:box };
+      }, 15000);
+    }
+    window.scheduleDelivery = scheduleDelivery;
+    document.addEventListener('click', function(e){
+      var t = e.target;
+      if(t && t.classList && t.classList.contains('shop-buy') && !t.disabled){
+        var row = t.closest('.shop-row'); var nm = row ? (row.querySelector('b')||{}).textContent : 'sua compra';
+        setTimeout(function(){ scheduleDelivery(nm || 'sua compra'); }, 350);
+      }
+    }, true);
+
+    /* ---------- 10. computador ---------- */
+    var pcPanel = el('div','v6-panel'); pcPanel.id='pc-panel';
+    pcPanel.innerHTML = '<div class="v6-card"><button class="x-btn card-x" type="button" id="pc-x">✕</button>' +
+      '<h2>Computador de vocês</h2><p class="sub">Visão de pertinho, como se estivesse sentado na frente dele. Comprem online (o Cupido entrega na porta!), pesquisem rapidinho e cuidem da lojinha do casal.</p>' +
+      '<div class="v6-tabs"><button class="v6-tab on" data-pctab="loja" type="button">Loja online</button><button class="v6-tab" data-pctab="busca" type="button">Pesquisa rápida</button><button class="v6-tab" data-pctab="vendas" type="button">Nossa lojinha</button></div>' +
+      '<div id="pc-body"></div></div>';
+    document.body.appendChild(pcPanel);
+    var pcTab = 'loja';
+    var PC_GOODS = [
+      { name:'Buquê pronto', desc:'Chega de encomenda, prontinho pra presentear.', price:12, run:function(){ G.bouquets.campo++; } },
+      { name:'Kit fazendinha (feno + milho)', desc:'Pros bichinhos ficarem felizes por mais tempo.', price:10, run:function(){ animals.forEach(function(a){ a.needs.hunger=100; a.happy=Math.min(100,a.happy+10); }); } },
+      { name:'Caixa de comidinhas', desc:'+2 maçãs, +1 bolinho e +1 suquinho na mochila.', price:11, run:function(){ G.food['Maçã']+=2; G.food['Bolinho']++; G.food['Suquinho']++; } },
+      { name:'Pacote de corações', desc:'+10 ♥ direto pra conta do casal.', price:14, run:function(){ G.hearts+=10; } }
+    ];
+    var PC_TIPS = [
+      ['como pescar melhor','Fiquem pertinho do lago ou no barquinho: peixe dourado só aparece pescando do barco e vale 15 moedinhas.'],
+      ['como ganhar moedas','Vendam peixes e ovinhos pro Cupido, alimentem os bichinhos todo dia (cocho e milho rendem bônus) e completem as missões.'],
+      ['como expandir o mundo','O mundo é um quadrado dividido em chunks: abram Construir, vejam a grade, escolham o chunk no editor de casa e construam onde quiserem.'],
+      ['como fazer buquê','Coletem flores pela ilha e abram o painel de Buquês: Campo (3), Romântico (5) e Arco-Íris (8).']
+    ];
+    function renderPC(){
+      var body = $('pc-body'); if(!body) return;
+      pcPanel.querySelectorAll('[data-pctab]').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-pctab')===pcTab); });
+      if(pcTab==='loja'){
+        var h = '<p class="sub">Saldo: ● ' + G.coins + ' moedinhas · ♥ ' + G.hearts + '. Toda compra online chega em ~15s com o Cupido.</p>';
+        PC_GOODS.forEach(function(gd,i){ h += '<div class="v6-row"><div class="info"><b>'+gd.name+'</b><small>'+gd.desc+'</small></div><span class="price">● '+gd.price+'</span><button class="v6-buy" data-pcbuy="'+i+'" type="button">Comprar</button></div>'; });
+        body.innerHTML = h;
+        body.querySelectorAll('[data-pcbuy]').forEach(function(b){ b.addEventListener('click', function(){
+          var gd = PC_GOODS[parseInt(b.getAttribute('data-pcbuy'),10)];
+          if(G.coins < gd.price){ if(typeof sndDeny==='function') sndDeny(); toast('Faltam moedinhas pra essa compra online.'); return; }
+          G.coins -= gd.price; gd.run(); if(typeof afterEconomyChange==='function') afterEconomyChange();
+          scheduleDelivery(gd.name); renderPC();
+        }); });
+      } else if(pcTab==='busca'){
+        body.innerHTML = '<div class="v6-grid" style="grid-template-columns:1fr"><label>O que vocês querem saber?<input id="pc-q" type="text" placeholder="Ex.: como pescar melhor" /></label></div><div id="pc-ans" style="margin-top:.6rem"></div>';
+        var q = $('pc-q');
+        q.addEventListener('input', function(){
+          var v = q.value.toLowerCase(); var ans = $('pc-ans');
+          var found = PC_TIPS.filter(function(t){ return v && (t[0].indexOf(v)>=0 || v.split(' ').some(function(w){ return w.length>3 && t[0].indexOf(w)>=0; })); });
+          ans.innerHTML = v ? (found.length ? found.map(function(t){ return '<div class="v6-row"><div class="info"><b>'+t[0]+'</b><small>'+t[1]+'</small></div></div>'; }).join('') : '<p class="sub">Nada por aqui — tentem: pescar, moedas, expandir, buquê.</p>') : '<p class="sub">Dicas rápidas do mundinho aparecem aqui.</p>';
+        });
+      } else {
+        var sold = Math.max(0, G.trades||0);
+        body.innerHTML = '<p class="sub">A lojinha do casal vende o que vocês produzem: peixes, ovinhos, buquês e cuidados com os bichinhos.</p>' +
+          '<div class="v6-row"><div class="info"><b>Negociações feitas</b><small>Compras e vendas registradas no mundinho</small></div><span class="price">× '+sold+'</span></div>' +
+          '<div class="v6-row"><div class="info"><b>Saldo atual</b><small>Moedinhas prontas pra reinvestir</small></div><span class="price">● '+G.coins+'</span></div>' +
+          '<div class="v6-row"><div class="info"><b>Dica de venda</b><small>Peixe dourado (15) e Buquê Arco-Íris são os itens que mais rendem.</small></div></div>';
+      }
+    }
+    function openPC(){
+      var was = G.camMode; G.camMode = 'first'; document.body.classList.add('fp');
+      pcPanel.classList.add('show'); renderPC();
+      pcPanel.dataset.prevCam = was;
+    }
+    function closePC(){ pcPanel.classList.remove('show'); if(pcPanel.dataset.prevCam!=='first'){ G.camMode='follow1'; document.body.classList.remove('fp'); if(camBtn) camBtn.classList.remove('v6-on'); } }
+    $('pc-x').addEventListener('click', closePC);
+    pcPanel.querySelectorAll('[data-pctab]').forEach(function(b){ b.addEventListener('click', function(){ pcTab=b.getAttribute('data-pctab'); renderPC(); }); });
+
+    /* ---------- 7+13. editor de casa (câmera focada) e celeiro ---------- */
+    var hePanel = el('div','v6-panel'); hePanel.id='house-editor';
+    hePanel.innerHTML = '<div class="v6-card"><button class="x-btn card-x" type="button" id="he-x">✕</button>' +
+      '<h2>Editar casa &amp; celeiro</h2><p class="sub">A câmera foca na casa enquanto vocês mudam tudo: pintura, material, telhado, piso, varanda, porta, janela e lâmpadas. O interior se edita entrando na casa e usando Construir + Mover.</p>' +
+      '<div class="v6-grid">' +
+      '<label>Chunk da casa nova<select id="he-chunk"><option value="aqui">Onde estou agora</option><option value="centro">Centro</option><option value="norte">Norte</option><option value="sul">Sul</option><option value="leste">Leste</option><option value="oeste">Oeste</option><option value="fazenda">Fazenda (sudoeste)</option><option value="lago">Perto do lago</option><option value="bosque">Bosque</option></select></label>' +
+      '<label>Pintura das paredes<select id="he-parede"><option value="#fff3dd">Creme</option><option value="#ffd9e2">Rosa</option><option value="#cfe8ff">Azul céu</option><option value="#d8f3d0">Verde menta</option><option value="#e8dcff">Lilás</option><option value="#e6c9a0">Areia</option><option value="#f7e3b0">Amarelo suave</option></select></label>' +
+      '<label>Material<select id="he-material"><option value="liso">Liso pintado</option><option value="madeira">Madeira</option><option value="tijolo">Tijolos</option></select></label>' +
+      '<label>Telhado<select id="he-telhado"><option value="#e2725b">Coral</option><option value="#51749c">Azul</option><option value="#3f7d44">Verde</option><option value="#7a5aa0">Roxo</option><option value="#8a5a3b">Marrom</option></select></label>' +
+      '<label>Estilo do telhado<select id="he-estilo"><option value="pontudo">Pontudo</option><option value="redondo">Arredondado</option><option value="plano">Plano</option></select></label>' +
+      '<label>Altura<select id="he-altura"><option value="baixa">Baixa</option><option value="normal">Normal</option><option value="alta">Alta (quase 2 andares)</option></select></label>' +
+      '<label>Tamanho<select id="he-tamanho"><option value="pequena">Pequena</option><option value="media">Média</option><option value="grande">Grande</option></select></label>' +
+      '<label>Layout / varanda<select id="he-layout"><option value="classica">Clássica</option><option value="varanda">Com varanda</option><option value="anexa">Com anexo</option><option value="chamine">Chaminés e coração</option></select></label>' +
+      '<label>Cor do piso (interior)<select id="he-piso"><option value="#b07a4f">Madeira</option><option value="#d9cbb2">Pedra clara</option><option value="#a8cdea">Azul suave</option><option value="#ffc7d6">Rosa</option><option value="#8fce6a">Verde</option></select></label>' +
+      '<label>Porta<select id="he-porta"><option value="classica">Clássica</option><option value="arco">Em arco</option><option value="dupla">Dupla</option></select></label>' +
+      '<label>Janelas<select id="he-janela"><option value="quadrada">Quadradas</option><option value="redonda">Redondas</option><option value="coracao">Com coração</option></select></label>' +
+      '<label>Lâmpadas da varanda<select id="he-lamp"><option value="sim">Ligadas</option><option value="nao">Sem lâmpadas</option></select></label>' +
+      '</div>' +
+      '<div class="row" style="display:flex;gap:.5rem;margin-top:.7rem"><button class="btn" id="he-apply" type="button" style="flex:1">Aplicar nesta casa</button><button class="btn green" id="he-new" type="button" style="flex:1">Construir no chunk</button></div>' +
+      '<h4>Celeiro</h4><div class="v6-grid">' +
+      '<label>Cor do celeiro<select id="he-bcor"><option value="#c0392b">Vermelho clássico</option><option value="#3f7d44">Verde</option><option value="#51749c">Azul</option><option value="#8a5a3b">Madeira</option></select></label>' +
+      '<label>Telhado do celeiro<select id="he-btel"><option value="#7a4a2b">Marrom</option><option value="#4a4a52">Cinza</option><option value="#e2725b">Coral</option></select></label>' +
+      '<label>Tamanho do celeiro<select id="he-btam"><option value="pequeno">Pequeno</option><option value="medio">Médio</option><option value="grande">Grande</option></select></label></div>' +
+      '<button class="btn ghost" id="he-barn" type="button" style="margin-top:.6rem;width:100%">Colocar / atualizar celeiro aqui (70 ●)</button>' +
+      '<button class="btn ghost" id="he-close" type="button" style="margin-top:.5rem;width:100%">Voltar pro mundinho</button></div>';
+    document.body.appendChild(hePanel);
+    function openHouseEditor(){
+      hePanel.classList.add('show');
+      var hp = world.userData.housePos || { x:-8.5, z:-6.5 };
+      if(typeof camFocusPoint!=='undefined'){ camFocusPoint = { x:hp.x, z:hp.z }; }
+      if(typeof camDistWanted!=='undefined') camDistWanted = 12;
+      $('he-parede').value = G.houseCfg.parede; $('he-telhado').value = G.houseCfg.telhado;
+      toast('Câmera focada na casa — escolham as mudanças ao lado e apliquem.');
+    }
+    function closeHouseEditor(){ hePanel.classList.remove('show'); }
+    $('he-x').addEventListener('click', closeHouseEditor);
+    $('he-close').addEventListener('click', closeHouseEditor);
+    function readHE(){
+      G.houseCfg.parede = $('he-parede').value; G.houseCfg.material = $('he-material').value;
+      G.houseCfg.telhado = $('he-telhado').value; G.houseCfg.estilo = $('he-estilo').value;
+      G.houseCfg.altura = $('he-altura').value; G.houseCfg.tamanho = $('he-tamanho').value;
+      G.houseCfg.layout = $('he-layout').value; G.houseCfg.floorCor = $('he-piso').value;
+      G.houseCfg.porta = $('he-porta').value; G.houseCfg.janela = $('he-janela').value;
+      G.houseCfg.lampadas = $('he-lamp').value === 'sim';
+      G.barnCfg.cor = $('he-bcor').value; G.barnCfg.telhado = $('he-btel').value; G.barnCfg.tamanho = $('he-btam').value;
+    }
+    function applyInteriorFloor(){
+      world.traverse(function(o){
+        if(o.isMesh && o.geometry && o.geometry.type==='BoxGeometry' && o.getWorldPosition(new THREE.Vector3()).x > 200 && Math.abs(o.position.y+0.1) < 0.02){
+          o.material = o.material.clone(); o.material.color.set(G.houseCfg.floorCor);
+        }
+      });
+      /* lâmpadas da varanda: adiciona/remove pontinhos de luz na frente da casa */
+      var hp = world.userData.housePos || { x:-8.5, z:-6.5 };
+      world.children.forEach(function(o){ if(o.userData && o.userData.porchLamp && o.parent) o.parent.remove(o); });
+      if(G.houseCfg.lampadas && typeof makeLamp==='function'){
+        [-1.4, 1.4].forEach(function(off){
+          var l = makeLamp(); l.scale.setScalar(0.7); l.position.set(hp.x+off, 0, hp.z+3.4); l.userData.porchLamp = true; world.add(l);
+        });
+      }
+    }
+    $('he-apply').addEventListener('click', function(){
+      readHE();
+      if(typeof rebuildHouse==='function') rebuildHouse(false);
+      applyInteriorFloor(); closeHouseEditor();
+      toast('Casa atualizada! Piso, varanda, porta, janelas e lâmpadas do jeitinho de vocês.');
+    });
+    $('he-new').addEventListener('click', function(){
+      readHE();
+      var chunk = $('he-chunk').value;
+      if(chunk !== 'aqui'){ var c = chunkCenter(chunk); P1.x = c[0]; P1.z = c[1]; }
+      if(typeof rebuildHouse==='function') rebuildHouse(true);
+      applyInteriorFloor(); closeHouseEditor();
+    });
+    $('he-barn').addEventListener('click', function(){
+      readHE();
+      closeHouseEditor();
+      if(typeof selectItem==='function'){ selectItem('barn'); toast('Toquem no chão pra colocar o celeiro — ele já nasce com a cor e o telhado escolhidos.'); }
+    });
+
+    /* ---------- 12. música lofi gerada (sem faixas comerciais) ---------- */
+    var musicPanel = el('div','v6-panel'); musicPanel.id='music-panel';
+    musicPanel.innerHTML = '<div class="v6-card"><button class="x-btn card-x" type="button" id="mu-x">✕</button>' +
+      '<h2>Música do mundinho</h2><p class="sub">Fundos lofi e chill gerados na hora pelo próprio jogo, pra tocar sem parar. Músicas comerciais de artistas (como as citadas no pedido) têm direitos autorais e não podem ser embutidas no jogo — por isso as trilhas aqui são originais e livres.</p>' +
+      '<div class="v6-row"><div class="info"><b>Lofi Calmo</b><small>Acordes quentinhos, tarde preguiçosa</small></div><button class="v6-buy" data-music="calm" type="button">Ouvir</button></div>' +
+      '<div class="v6-row"><div class="info"><b>Lofi Chuva</b><small>Acordes + barulhinho de chuva</small></div><button class="v6-buy" data-music="rain" type="button">Ouvir</button></div>' +
+      '<div class="v6-row"><div class="info"><b>Chill da Noite</b><small>Mais lento, pra hora de dormir no jogo</small></div><button class="v6-buy" data-music="night" type="button">Ouvir</button></div>' +
+      '<div class="v6-row"><div class="info"><b>Silêncio</b><small>Parar a música</small></div><button class="v6-buy" data-music="off" type="button">Parar</button></div></div>';
+    document.body.appendChild(musicPanel);
+    function openMusic(){ musicPanel.classList.add('show'); }
+    $('mu-x').addEventListener('click', function(){ musicPanel.classList.remove('show'); });
+    var musicTimer = null, musicNodes = [];
+    function stopMusic(){ if(musicTimer){ clearInterval(musicTimer); musicTimer=null; } musicNodes.forEach(function(n){ try{ n.stop && n.stop(); }catch(e){} try{ n.disconnect && n.disconnect(); }catch(e){} }); musicNodes = []; }
+    function playChord(ac, freqs, t, dur, vol){
+      freqs.forEach(function(f){
+        var o = ac.createOscillator(), g = ac.createGain(), fl = ac.createBiquadFilter();
+        o.type='triangle'; o.frequency.value=f; fl.type='lowpass'; fl.frequency.value=900;
+        g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(vol,t+0.4); g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+        o.connect(fl); fl.connect(g); g.connect(ac.destination); o.start(t); o.stop(t+dur+0.1); musicNodes.push(o);
+      });
+    }
+    function startMusic(kind){
+      stopMusic();
+      var ac = (typeof audio==='function') ? audio() : null; if(!ac){ toast('O som não ligou aqui — toquem na tela e tentem de novo.'); return; }
+      var progs = { calm:[[261.6,329.6,392,493.9],[220,261.6,329.6,392],[174.6,220,261.6,349.2],[196,246.9,293.7,392]], rain:[[293.7,369.9,440,554.4],[246.9,293.7,369.9,440],[220,261.6,329.6,440],[164.8,220,261.6,329.6]], night:[[220,261.6,329.6],[174.6,220,261.6],[196,246.9,293.7],[146.8,220,293.7]] };
+      var prog = progs[kind] || progs.calm; var step = kind==='night' ? 4200 : 3200; var idx = 0;
+      function tick(){ var t = ac.currentTime + 0.05; playChord(ac, prog[idx % prog.length], t, step/1000*0.95, 0.055); idx++; }
+      tick(); musicTimer = setInterval(tick, step);
+      if(kind==='rain'){
+        var len = ac.sampleRate * 2, buf = ac.createBuffer(1, len, ac.sampleRate), d = buf.getChannelData(0);
+        for(var i=0;i<len;i++) d[i] = (Math.random()*2-1)*0.5;
+        var src = ac.createBufferSource(); src.buffer=buf; src.loop=true;
+        var f = ac.createBiquadFilter(); f.type='lowpass'; f.frequency.value=480;
+        var g = ac.createGain(); g.gain.value=0.035;
+        src.connect(f); f.connect(g); g.connect(ac.destination); src.start(); musicNodes.push(src);
+      }
+      toast('Tocando: ' + (kind==='rain'?'Lofi Chuva':kind==='night'?'Chill da Noite':'Lofi Calmo'));
+    }
+    musicPanel.querySelectorAll('[data-music]').forEach(function(b){ b.addEventListener('click', function(){
+      var k = b.getAttribute('data-music'); if(k==='off'){ stopMusic(); toast('Música desligada.'); } else startMusic(k);
+    }); });
+
+    /* ---------- olhar em 1ª pessoa arrastando ---------- */
+    var dragLook = null;
+    renderer.domElement.addEventListener('pointerdown', function(e){ if(G.camMode==='first') dragLook = { x:e.clientX, y:e.clientY }; });
+    window.addEventListener('pointermove', function(e){
+      if(!dragLook || G.camMode!=='first') return;
+      G.lookYaw -= (e.clientX - dragLook.x) * 0.005;
+      G.lookPitch = Math.max(-0.5, Math.min(0.55, G.lookPitch - (e.clientY - dragLook.y) * 0.004));
+      dragLook = { x:e.clientX, y:e.clientY };
+    });
+    window.addEventListener('pointerup', function(){ dragLook = null; });
+
+    /* ---------- 15. ciclo 8 min dia / 5 min noite + loop v6 ---------- */
+    var skyDayC = new THREE.Color(0x9fd8ef), skyNightC = new THREE.Color(0x27304f), skyDuskC = new THREE.Color(0xf7a56b);
+    var lastCycleTxt = '';
+    var v6Last = performance.now();
+    function v6Loop(){
+      requestAnimationFrame(v6Loop);
+      var nowMs = Date.now(); var now = performance.now();
+      var dt = Math.min(0.05, (now - v6Last)/1000); v6Last = now; var t = now/1000;
+      try{
+        slimAnimals();
+        /* ciclo dia/noite */
+        var cyc = (nowMs - G.cycleStart) % 780000; // 13 min
+        var isNight = cyc >= 480000;               // depois de 8 min
+        var into = isNight ? cyc - 480000 : cyc;
+        var fade = isNight ? Math.min(1, into/25000) : (cyc > 455000 ? (cyc-455000)/25000 : 0);
+        if(!isNight && cyc < 25000) fade = 1 - cyc/25000 * 0; // amanhecer rápido no reinício do ciclo
+        var target = new THREE.Color();
+        if(isNight) target.copy(skyDuskC).lerp(skyNightC, fade);
+        else if(fade > 0) target.copy(skyDayC).lerp(skyDuskC, fade);
+        else target.copy(skyDayC);
+        scene.background.copy(target); if(scene.fog) scene.fog.color.copy(target);
+        var dayI = isNight ? (1 - fade*0.75) : (1 - fade*0.35);
+        sun.intensity = 0.3 + 0.85 * dayI; hemi.intensity = 0.32 + 0.43 * dayI;
+        var remain = isNight ? 300000 - into : 480000 - cyc;
+        var mm = Math.floor(remain/60000), ss = Math.floor((remain%60000)/1000);
+        var txt = (isNight ? '☾ Noite' : '☀ Dia') + ' · ' + mm + ':' + (ss<10?'0':'') + ss + (isNight ? ' pro amanhecer' : ' pra anoitecer');
+        if(txt !== lastCycleTxt){ lastCycleTxt = txt; if(cyclePill) cyclePill.textContent = txt; }
+        /* vacas presas no curral, galinhas no poleiro */
+        if(typeof animals !== 'undefined'){
+          animals.forEach(function(a){
+            if(a.inside) return;
+            if(a.kind==='cow'){ a.x = Math.max(PEN.x0, Math.min(PEN.x1, a.x)); a.z = Math.max(PEN.z0, Math.min(PEN.z1, a.z)); a.tx = Math.max(PEN.x0, Math.min(PEN.x1, a.tx)); a.tz = Math.max(PEN.z0, Math.min(PEN.z1, a.tz)); }
+            if(a.kind==='chicken'){ a.x = Math.max(COOP_POS.x-4.5, Math.min(COOP_POS.x+4.5, a.x)); a.z = Math.max(COOP_POS.z-1, Math.min(COOP_POS.z+5, a.z)); a.tx = Math.max(COOP_POS.x-4.5, Math.min(COOP_POS.x+4.5, a.tx)); a.tz = Math.max(COOP_POS.z-1, Math.min(COOP_POS.z+5, a.tz)); }
+          });
+        }
+        if(troughHay) troughHay.visible = nowMs < G.troughFullUntil;
+        if(nowMs > G.cornUntil) cornMeshes.forEach(function(cm){ cm.visible = false; });
+        /* botões do cocho / milho / computador */
+        if(G.started){
+          var nearTrough = Math.hypot(P1.x+21, P1.z-14.2) < 3.4;
+          troughBtn.classList.toggle('show', nearTrough);
+          var nearCoop = Math.hypot(P1.x-COOP_POS.x, P1.z-COOP_POS.z) < 4.2;
+          cornBtn.classList.toggle('show', nearCoop);
+          var nearPC = false;
+          if(typeof placedGroup !== 'undefined'){ placedGroup.children.forEach(function(o){ if(o.userData && o.userData.itemId==='computer' && Math.hypot(P1.x-o.position.x, P1.z-o.position.z) < 2.4) nearPC = true; }); }
+          pcUseBtn.classList.toggle('show', nearPC);
+          if(G.pendingBox) boxBtn.classList.add('show');
+        }
+        /* aves cruzando o céu */
+        birds.forEach(function(b){
+          b.position.x += b.userData.speed * dt;
+          b.position.z += dt * 0.6;
+          if(b.position.x > 80){ b.position.x = -80; b.position.z = -35 + Math.random()*50; }
+          var flap = Math.sin(t*9 + b.userData.off) * 0.5;
+          b.userData.w1.rotation.z = 1.2 + flap; b.userData.w2.rotation.z = -1.2 - flap;
+        });
+        /* entrega voando */
+        if(delivery){
+          delivery.t += dt;
+          var k = Math.min(1, delivery.t/3.2);
+          delivery.mesh.position.x += (delivery.tx - delivery.mesh.position.x) * Math.min(1, dt*1.6);
+          delivery.mesh.position.z += (delivery.tz - delivery.mesh.position.z) * Math.min(1, dt*1.6);
+          delivery.mesh.position.y = 9 - k*8.2 + Math.sin(t*6)*0.15;
+          if(k >= 1){
+            world.remove(delivery.mesh);
+            var bx = new THREE.Mesh(new THREE.BoxGeometry(0.6,0.5,0.6), clay(0xc98d54,0.9));
+            bx.position.set(delivery.tx, 0.25, delivery.tz); world.add(bx);
+            var tape = new THREE.Mesh(new THREE.BoxGeometry(0.62,0.1,0.16), clay(0xe85d82,0.8)); tape.position.set(delivery.tx,0.52,delivery.tz); world.add(tape);
+            G.pendingBox = delivery.name;
+            toast('O Cupido entregou: ' + delivery.name + '! A caixa está na porta da casa — chega perto e abre.');
+            if(typeof burstHearts==='function') burstHearts(delivery.tx, 1.2, delivery.tz, 6, 0xff7d9c);
+            delivery = null;
+          }
+        }
+        /* câmera: independente (14), 1ª pessoa (1) e banquinho cinematográfico (8) */
+        if(G.started){
+          if(G.onBench){
+            var bp2 = (typeof BENCH_POS!=='undefined') ? BENCH_POS : { x:4.6, z:3.4, ry:-2.25 };
+            var s1 = (typeof benchSeatPos==='function') ? benchSeatPos(-0.42) : { x:bp2.x-0.4, z:bp2.z };
+            var s2 = (typeof benchSeatPos==='function') ? benchSeatPos(0.42) : { x:bp2.x+0.4, z:bp2.z };
+            P1.x = s1.x; P1.z = s1.z; P1.speed = 0;
+            if(G.mode==='solo' || G.mode==='local'){ P2.x = s2.x; P2.z = s2.z; P2.speed = 0; }
+            var back = 3.4;
+            var bx2 = bp2.x - Math.sin(bp2.ry)*back, bz2 = bp2.z - Math.cos(bp2.ry)*back;
+            camera.position.set(bx2, 1.55, bz2);
+            camera.lookAt(bp2.x + Math.sin(bp2.ry)*14, 2.6, bp2.z + Math.cos(bp2.ry)*14);
+            renderer.render(scene, camera);
+          } else if(G.camMode==='first'){
+            var eyeY = 1.78;
+            camera.position.set(P1.x, eyeY, P1.z);
+            var yaw = P1.ry + G.lookYaw, pitch = G.lookPitch;
+            var lx = P1.x + Math.sin(yaw)*Math.cos(pitch)*6, lz = P1.z + Math.cos(yaw)*Math.cos(pitch)*6;
+            camera.lookAt(lx, eyeY + Math.sin(pitch)*6, lz);
+            renderer.render(scene, camera);
+          } else if(G.camMode==='follow1'){
+            /* segue só o jogador local: o outro não puxa a câmera */
+            camTarget.x += (P1.x - camTarget.x) * Math.min(1, dt*5);
+            camTarget.z += (P1.z - camTarget.z) * Math.min(1, dt*5);
+            var dist = (typeof camDistWanted!=='undefined' ? camDistWanted : 21);
+            if(!(typeof camFocusPoint!=='undefined' && camFocusPoint)){
+              camera.position.set(camTarget.x + dist*0.72, dist*0.85, camTarget.z + dist*0.72);
+              camera.lookAt(camTarget.x, 0.6, camTarget.z);
+              renderer.render(scene, camera);
+            }
+          }
+        }
+      }catch(err){ /* loop principal reporta erros */ }
+    }
+    v6Loop();
+    setTimeout(function(){ if(G.started) toast('Mundinho v6: mundo quadrado, 1ª pessoa no ícone da câmera, música no ícone da nota e ciclo de 8 min de dia / 5 min de noite.'); }, 2500);
   })();
   </script>
   </body>

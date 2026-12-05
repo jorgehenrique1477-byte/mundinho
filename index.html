@@ -395,6 +395,107 @@
         #mode-bar{ bottom:auto; top:calc(8.6rem + env(safe-area-inset-top, 0px)); }
         .hb-grid{ grid-template-columns:1fr 1fr; }
       }
+
+      /* ============ HUD limpo: só ícones, painéis com ✕, responsivo total ============ */
+      :root{
+        --sat: env(safe-area-inset-top, 0px);
+        --sab: env(safe-area-inset-bottom, 0px);
+        --sal: env(safe-area-inset-left, 0px);
+        --sar: env(safe-area-inset-right, 0px);
+      }
+      #topbar{ padding: calc(.55rem + var(--sat)) calc(.65rem + var(--sar)) .4rem calc(.65rem + var(--sal)); }
+      #shop-card, #pack-card, #builder-card, #bouquet-card{ max-height: min(86vh, 86dvh); position:relative; }
+      #shop-card h2, #pack-card h2, #builder-card h2, #bouquet-card h2{ padding-right:2.4rem; }
+      #start-card{ max-height: min(82vh, 82dvh); }
+      #missions h3{ padding-right:2rem; }
+
+      /* trilho de ícones (lado direito) — tudo abre daqui */
+      #dock{
+        right: calc(.6rem + var(--sar)); top:50%; transform:translateY(-50%);
+        display:flex; flex-direction:column; align-items:center; gap:.45rem; z-index:12;
+        max-height: calc(100vh - 8rem); max-height: calc(100dvh - 8rem);
+        overflow-y:auto; overflow-x:hidden; padding:.15rem; scrollbar-width:none;
+      }
+      #dock::-webkit-scrollbar{ display:none; }
+      .icon-btn{
+        width:3.05rem; height:3.05rem; min-height:3.05rem; border-radius:50%; flex:none;
+        border:2px solid rgba(255,255,255,.85); background:var(--paper);
+        box-shadow:var(--shadow); cursor:pointer; color:var(--ink);
+        display:grid; place-items:center; padding:0;
+      }
+      .icon-btn svg{ width:1.5rem; height:1.5rem; display:block; }
+      .icon-btn:active{ transform:scale(.92); }
+      .icon-btn.on{ background:#fff6da; border-color:var(--gold); }
+      .icon-btn.heart{ color:var(--coral-deep); }
+      .dock-sep{ width:1.7rem; height:2px; border-radius:2px; background:rgba(67,48,46,.18); flex:none; }
+
+      /* painel de construção: abre pelo ícone, seleciona e fecha no ✕ */
+      #build-panel{
+        left:50%; transform:translateX(-50%); bottom: calc(.6rem + var(--sab));
+        width:min(740px, calc(100vw - 1rem)); z-index:13; display:none;
+        background:var(--paper); border:2px solid rgba(255,255,255,.8);
+        border-radius:22px; box-shadow:var(--shadow); padding:.65rem .8rem .75rem;
+      }
+      #build-panel.open{ display:block; animation:sheetUp .22s ease; }
+      @keyframes sheetUp{ from{ transform:translate(-50%,12px); opacity:0; } to{ transform:translate(-50%,0); opacity:1; } }
+      @media (prefers-reduced-motion: reduce){ #build-panel.open{ animation:none; } }
+      .sheet-head{ display:flex; align-items:center; justify-content:space-between; gap:.5rem; }
+      .sheet-head b{ font-family:"Baloo 2",sans-serif; font-size:1.05rem; }
+      .x-btn{
+        width:2.3rem; height:2.3rem; min-height:2.3rem; border-radius:50%; border:0; flex:none;
+        background:#f3e8d8; color:var(--ink); font-size:1rem; font-weight:800; cursor:pointer;
+        display:grid; place-items:center; line-height:1; padding:0;
+      }
+      .x-btn:active{ transform:scale(.92); }
+      .card-x{ position:absolute; top:.65rem; right:.65rem; z-index:3; }
+      #missions .card-x{ top:.5rem; right:.5rem; }
+      #build-panel #rotate-bar{ position:static; transform:none; box-shadow:none; border:0; background:transparent; padding:.15rem 0 .1rem; justify-content:flex-start; }
+      #build-panel #mode-bar{ position:static; transform:none; justify-content:flex-start; margin:.3rem 0 .45rem; }
+      #build-panel #toolbar{ position:static; transform:none; left:auto; bottom:auto; max-width:100%; width:100%; background:rgba(67,48,46,.10); backdrop-filter:none; border-radius:16px; padding:.5rem; }
+
+      /* ações contextuais: fileira discreta embaixo, só com o que dá pra fazer agora */
+      #actions{
+        left:50%; right:auto; top:auto; transform:translateX(-50%);
+        bottom: calc(.7rem + var(--sab));
+        flex-direction:row; flex-wrap:wrap; justify-content:center; align-items:center;
+        max-width:min(94vw, 660px); max-height:none; overflow:visible;
+        background:transparent; padding:0; backdrop-filter:none; gap:.4rem;
+        pointer-events:none;
+      }
+      #actions > *{ pointer-events:auto; }
+
+      /* conversa encostada no trilho de ícones */
+      #chat-bar{ right: calc(4.35rem + var(--sar)); left:auto; bottom:auto; top:50%; transform:translateY(-50%); }
+      #chat-bar.open{ top:50%; }
+
+      /* o controle de zoom antigo some: os botões viram ícones no trilho */
+      #zoom-controls{ display:none; }
+
+      @media (max-width:700px){
+        .icon-btn{ width:2.8rem; height:2.8rem; min-height:2.8rem; }
+        .icon-btn svg{ width:1.35rem; height:1.35rem; }
+        #dock{ right: calc(.45rem + var(--sar)); gap:.4rem; max-height: calc(100dvh - 10rem); }
+        #missions{ top: calc(4.1rem + var(--sat)); bottom:auto; left: calc(.55rem + var(--sal)); width:min(272px, 80vw); max-height:54dvh; }
+        #build-panel{ left:0; right:0; transform:none; width:auto; bottom:0; border-radius:20px 20px 0 0; padding-bottom: calc(.75rem + var(--sab)); }
+        #build-panel.open{ animation:sheetUpM .22s ease; }
+        @keyframes sheetUpM{ from{ transform:translateY(12px); opacity:0; } to{ transform:none; opacity:1; } }
+        #actions{ bottom: calc(.55rem + var(--sab)); }
+        #chat-bar{ right: calc(4rem + var(--sar)); }
+        #joy{ top:auto; bottom: calc(4.9rem + var(--sab)); }
+        #joy2{ top:auto; bottom: calc(4.9rem + var(--sab)); }
+        #toast{ top: calc(4.3rem + var(--sat)); }
+      }
+      @media (max-width:380px){
+        .icon-btn{ width:2.6rem; height:2.6rem; min-height:2.6rem; }
+        #topbar .pill{ font-size:.78rem; padding:.3rem .55rem; }
+        #status-pill{ max-width:36vw; }
+      }
+      @media (max-height:500px) and (orientation:landscape){
+        #dock{ max-height: calc(100dvh - 5rem); }
+        .icon-btn{ width:2.55rem; height:2.55rem; min-height:2.55rem; }
+      }
+      body.local2 #dock{ flex-direction:row; top: calc(4.1rem + var(--sat)); transform:none; max-width: calc(100vw - 1rem); overflow-x:auto; overflow-y:hidden; }
+      body.local2 .dock-sep{ width:2px; height:1.7rem; }
     </style>
   </head>
   <body>
@@ -405,17 +506,26 @@
       <div id="top-left">
         <span class="pill"><span class="heart-glyph">♥</span><span id="hearts-count">20</span></span>
         <span class="pill"><span class="coin-glyph">●</span><span id="coins-count">10</span></span>
-        <button class="pill" id="missions-btn" type="button">Missões do dia</button>
-        <button class="pill" id="pack-btn" type="button">Mochila</button>
-        <button class="pill" id="builder-btn" type="button">Casa nova</button>
-        <button class="pill" id="bouquet-btn" type="button">Buquês</button>
         <span class="pill hidden" id="pad-pill">Controle conectado</span>
       </div>
       <span class="pill" id="status-pill"><span class="dot"></span><span id="status-text">Só você por aqui</span></span>
     </div>
 
+    <!-- Trilho de ícones: tudo abre daqui, sem poluir a tela -->
+    <nav class="hud" id="dock" aria-label="Menu do mundinho">
+      <button class="icon-btn" id="build-btn" type="button" aria-label="Construir e decorar" title="Construir e decorar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3.5 20.5 10 17.5 13 11 6.5z"/><path d="M11.5 9.5 4.8 16.2a2.12 2.12 0 1 0 3 3L14.5 12.5"/></svg></button>
+      <button class="icon-btn" id="pack-btn" type="button" aria-label="Mochila" title="Mochila"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5.5" y="6.5" width="13" height="14" rx="3.5"/><path d="M9.5 6.5a2.5 2.5 0 0 1 5 0"/><rect x="9" y="13" width="6" height="5" rx="1.6"/></svg></button>
+      <button class="icon-btn" id="missions-btn" type="button" aria-label="Missões do dia" title="Missões do dia"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3.4l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.7l-5.2 2.8 1-5.8L3.5 9.6l5.9-.8z"/></svg></button>
+      <button class="icon-btn" id="builder-btn" type="button" aria-label="Casa nova" title="Casa nova"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11.5 12 4l8 7.5"/><path d="M6 10v10h12V10"/><path d="M10 20v-5h4v5"/></svg></button>
+      <button class="icon-btn" id="bouquet-btn" type="button" aria-label="Buquês" title="Buquês"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="2"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="6" r="2"/><circle cx="7.5" cy="10.5" r="2"/><circle cx="16.5" cy="10.5" r="2"/><path d="M12 12v9M12 16.5c-2.2 0-3.8-1.3-4.3-3.2 2.2 0 3.8 1.1 4.3 3.2zM12 16.5c2.2 0 3.8-1.3 4.3-3.2-2.2 0-3.8 1.1-4.3 3.2z"/></svg></button>
+      <button class="icon-btn" id="chat-btn" type="button" aria-label="Conversa e frases rápidas" title="Conversa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-9l-5 4z"/></svg></button>
+      <button class="icon-btn heart" id="emote-btn" type="button" aria-label="Mandar um coração" title="Mandar um coração"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 20.6C6.8 16.6 3.6 13.3 3.6 9.9 3.6 7.2 5.6 5.2 8 5.2c1.7 0 3.2.9 4 2.2.8-1.3 2.3-2.2 4-2.2 2.4 0 4.4 2 4.4 4.7 0 3.4-3.2 6.7-8.4 10.7z"/></svg></button>
+      <div class="dock-sep" aria-hidden="true"></div>
+    </nav>
+
     <!-- Missões -->
     <section class="hud hidden" id="missions" aria-label="Missões do dia">
+      <button class="x-btn card-x" id="missions-x" type="button" aria-label="Fechar missões">✕</button>
       <h3>Missões de hoje, a dois</h3>
       <ul id="missions-list"></ul>
       <p class="hint">Pesquem no lago ou no barquinho e vendam os peixes pro Cupido, no mercadinho. Cuidem dos bichinhos, entrem na casinha pra dormir juntinhos e juntem moedinhas pra expandir a ilha.</p>
@@ -457,12 +567,17 @@
       <button class="pill ctx-btn" id="hug-btn" type="button">Abraçar</button>
       <button class="pill ctx-btn" id="kiss-btn" type="button">Dar beijinho</button>
       <button class="pill ctx-btn" id="spoon-btn" type="button">Dormir de conchinha</button>
-      <button class="round-btn" id="emote-btn" type="button" aria-label="Mandar um coração">♥</button>
-      <button class="round-btn" id="chat-btn" type="button" aria-label="Frases rápidas" style="color:var(--ink)">…</button>
+    </div>
+
+    <!-- Painel de construção (a barra de itens entra aqui pelo script) -->
+    <div class="hud" id="build-panel">
+      <div class="sheet-head"><b>Construir e decorar</b><button class="x-btn" id="build-close" type="button" aria-label="Fechar construção">✕</button></div>
+      <div id="build-slot"></div>
     </div>
 
     <!-- Frases rápidas + mensagem personalizada -->
     <div class="hud" id="chat-bar">
+      <button class="x-btn" id="chat-close" type="button" aria-label="Fechar conversa" style="align-self:flex-end">✕</button>
       <form id="chat-form">
         <input id="chat-input" type="text" maxlength="60" placeholder="Escreve sua mensagem…" autocomplete="off" />
         <button class="chat-chip" id="chat-send" type="submit">Enviar</button>
@@ -518,13 +633,14 @@
           <button class="btn ghost" id="solo-btn" type="button">Só passear</button>
         </div>
         <p id="start-msg"></p>
-        <p class="howto"><b>Como joga:</b> WASD, o analógico na tela ou qualquer controle de videogame (game stick, PS, genérico) anda com você — é só conectar o controle que ele já funciona; no mesmo aparelho, as setas ou o segundo analógico andam com o outro personagem. Ao colocar um objeto, usa os botões de ângulo pra virar ele do lado que vocês quiserem. A <b>Mochila</b> (topo da tela) mostra tudo que vocês têm: comida, móveis, itens e os bichinhos. Perto da casinha aparece o botão de entrar: lá dentro dá pra mobiliar, guardar comida no armário, cozinhar, limpar, sentar no sofá, assistir, tomar banho, abraçar, dar beijinho e dormir de conchinha. E o gatinho tem vida própria: ele dorme, come, bebe, pede carinho, segue vocês e caça borboletinhas.</p>
+        <p class="howto"><b>Como joga:</b> WASD, o analógico na tela ou qualquer controle de videogame (game stick, PS, genérico) anda com você — é só conectar o controle que ele já funciona; no mesmo aparelho, as setas ou o segundo analógico andam com o outro personagem. Ao colocar um objeto, usa os botões de ângulo pra virar ele do lado que vocês quiserem. A tela fica limpinha: os <b>ícones da lateral direita</b> abrem cada coisa — construir, mochila, missões, casa nova, buquês e conversa — é só tocar no ícone, escolher o que quer e fechar no <b>✕</b>. A <b>Mochila</b> mostra tudo que vocês têm: comida, móveis, itens e os bichinhos. Perto da casinha aparece o botão de entrar: lá dentro dá pra mobiliar, guardar comida no armário, cozinhar, limpar, sentar no sofá, assistir, tomar banho, abraçar, dar beijinho e dormir de conchinha. E o gatinho tem vida própria: ele dorme, come, bebe, pede carinho, segue vocês e caça borboletinhas.</p>
       </div>
     </div>
 
     <!-- Mercadinho do Cupido -->
     <div class="hud" id="shop">
       <div id="shop-card">
+        <button class="x-btn card-x" id="shop-x" type="button" aria-label="Fechar mercadinho">✕</button>
         <h2>Mercadinho do <span class="accent">Cupido</span></h2>
         <p class="sub">O Cupido compra o que vocês pescam e coletam — e vende coisinhas pra deixar o mundinho ainda mais de vocês.</p>
         <div id="shop-wallet">
@@ -544,6 +660,7 @@
     <!-- Mochila / inventário -->
     <div class="hud" id="pack">
       <div id="pack-card">
+        <button class="x-btn card-x" id="pack-x" type="button" aria-label="Fechar mochila">✕</button>
         <h2>Mochila de <span class="accent">vocês</span></h2>
         <p class="sub">Tudo que o casal tem: comida, móveis comprados, o que já colocaram no mundo e como estão os bichinhos.</p>
         <div id="pack-body"></div>
@@ -568,6 +685,7 @@
     <!-- Construtor de casa -->
     <div class="hud" id="builder">
       <div id="builder-card">
+        <button class="x-btn card-x" id="builder-x" type="button" aria-label="Fechar construtor de casa">✕</button>
         <h2>Casinha do <span class="accent">jeito de vocês</span></h2>
         <p class="sub">Modifica a casa atual por fora — altura, tamanho, cores, material, telhado e layout — ou constrói uma casa nova onde você estiver.</p>
         <div class="hb-grid">
@@ -604,6 +722,7 @@
     <!-- Buquês -->
     <div class="hud" id="bouquet">
       <div id="bouquet-card">
+        <button class="x-btn card-x" id="bouquet-x" type="button" aria-label="Fechar buquês">✕</button>
         <h2>Buquês pra <span class="accent">presentear</span></h2>
         <p class="sub">Coleta flores pela ilha — chega perto de uma flor e toca em “Coletar flor” — e monta o buquê perfeito pra dar de presente.</p>
         <div style="display:flex;gap:.45rem;flex-wrap:wrap;margin-bottom:.6rem"><span class="pill">Flores coletadas: <span id="bq-stems">0</span></span></div>
@@ -4468,5 +4587,89 @@
     afterEconomyChange();
     frame();
 </script>
+  <script>
+  (function(){
+    "use strict";
+    /* ---------- HUD limpo: ícones, painéis com ✕ e responsivo total ---------- */
+    var dock = document.getElementById('dock');
+
+    /* zoom: os botões que já existiam viram ícones no trilho lateral */
+    var MAG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>';
+    var zi = document.getElementById('zoom-in');
+    var zo = document.getElementById('zoom-out');
+    var zf = document.getElementById('zoom-focus');
+    if(dock && zi && zo && zf){
+      zi.innerHTML = MAG + '<path d="M11 8v6M8 11h6"/></svg>';
+      zo.innerHTML = MAG + '<path d="M8 11h6"/></svg>';
+      zf.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></svg>';
+      [zi, zo, zf].forEach(function(b){ b.classList.remove('zbtn'); b.classList.add('icon-btn'); dock.appendChild(b); });
+      zf.setAttribute('aria-label', 'Focar em nós');
+      zf.setAttribute('title', 'Focar em nós');
+      var zc = document.getElementById('zoom-controls');
+      if(zc) zc.style.display = 'none';
+    }
+
+    /* painel de construção: ângulo, remover/mover e a barra de itens moram dentro dele */
+    var panel = document.getElementById('build-panel');
+    var slot = document.getElementById('build-slot');
+    if(panel && slot){
+      ['rotate-bar', 'mode-bar', 'toolbar'].forEach(function(id){
+        var el = document.getElementById(id);
+        if(el) slot.appendChild(el);
+      });
+      var buildBtn = document.getElementById('build-btn');
+      var setBuild = function(open){
+        panel.classList.toggle('open', open);
+        if(buildBtn) buildBtn.classList.toggle('on', open);
+      };
+      if(buildBtn) buildBtn.addEventListener('click', function(){ setBuild(!panel.classList.contains('open')); });
+      var bc = document.getElementById('build-close');
+      if(bc) bc.addEventListener('click', function(){ setBuild(false); });
+    }
+
+    /* ✕ de cada cartão reaproveita o botão de fechar que já existia */
+    function wireX(xId, closeId){
+      var x = document.getElementById(xId), c = document.getElementById(closeId);
+      if(x && c) x.addEventListener('click', function(){ c.click(); });
+    }
+    wireX('shop-x', 'shop-close');
+    wireX('pack-x', 'pack-close');
+    wireX('builder-x', 'builder-close');
+    wireX('bouquet-x', 'bouquet-close');
+    var mx = document.getElementById('missions-x');
+    if(mx) mx.addEventListener('click', function(){ document.getElementById('missions').classList.add('hidden'); syncOn(); });
+    var cx = document.getElementById('chat-close');
+    if(cx) cx.addEventListener('click', function(){ document.getElementById('chat-bar').classList.remove('open'); syncOn(); });
+
+    /* destaque no ícone do painel aberto (missões / conversa) */
+    function syncOn(){
+      var mb = document.getElementById('missions-btn');
+      if(mb) mb.classList.toggle('on', !document.getElementById('missions').classList.contains('hidden'));
+      var cb = document.getElementById('chat-btn');
+      if(cb) cb.classList.toggle('on', document.getElementById('chat-bar').classList.contains('open'));
+    }
+    ['missions-btn', 'chat-btn'].forEach(function(id){
+      var b = document.getElementById(id);
+      if(b) b.addEventListener('click', function(){ setTimeout(syncOn, 0); });
+    });
+
+    /* responsivo: acompanha qualquer resolução, giro de tela e a barra do navegador */
+    function fitScreen(){
+      var w = window.innerWidth, h = window.innerHeight;
+      if(window.visualViewport){ w = Math.round(window.visualViewport.width); h = Math.round(window.visualViewport.height); }
+      document.documentElement.style.setProperty('--app-h', h + 'px');
+      if(window.renderer && window.camera){
+        window.camera.aspect = w / h;
+        window.camera.updateProjectionMatrix();
+        window.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        window.renderer.setSize(w, h);
+      }
+    }
+    window.addEventListener('resize', fitScreen);
+    window.addEventListener('orientationchange', function(){ setTimeout(fitScreen, 80); });
+    if(window.visualViewport) window.visualViewport.addEventListener('resize', fitScreen);
+    fitScreen();
+  })();
+  </script>
   </body>
 </html>

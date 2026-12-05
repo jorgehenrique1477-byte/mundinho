@@ -5813,5 +5813,316 @@
     }catch(e){}
   })();
   </script>
+
+  <script>
+  /* ============================================================
+     PACOTE v10 — leveza, mundo maior, animais nos seus lugares
+     e personagens masculino/feminino com passos fluidos
+     1) LEVE: pixel ratio menor e adaptativo (cai sozinho se o
+        celular estiver sofrendo), sombras mais baratas (1024 e
+        PCF simples), câmera com alcance menor. Se mesmo assim
+        travar, as sombras desligam sozinhas pra manter o jogo
+        jogável.
+     2) MUNDO MAIOR: raio 46 -> 60, chão novo cobrindo a área
+        nova, colisão e limite de posicionar objetos acompan-
+        nhando o tamanho novo (quadrado de ±58).
+     3) ANIMAIS ESPALHADOS: cada espécie tem seu lugar — vaca e
+        porco na fazenda/curral, galinha no poleiro, pato na
+        beira do lago, cachorro no quintal da casa, gato perto
+        da casinha. Cada um ganha seu cantinho próprio dentro
+        da zona (nada de amontoado) e um empurrãozinho de sepa-
+        ração impede que fiquem um em cima do outro.
+     4) PERSONAGENS: sai o corpo quadradão do pacote e volta o
+        corpo arredondado do jogo, agora claramente MASCULINO
+        (ombros largos, boné azul) e FEMININO (saia, lacinho,
+        cabelo comprido, quadril e tronco diferentes).
+     5) PASSOS FLUIDOS: a fase do andar acompanha a velocidade
+        de verdade, braços/pernas/balanço/quadril/cabeça se
+        movem com suavização (sem tranco ao começar/parar).
+     ============================================================ */
+  (function(){
+    'use strict';
+    try{
+      /* ---------- 1. modo leve ---------- */
+      var PR_STEPS = [1.25, 1.05, 0.9, 0.8], prIdx = 0, shadowsOff = false;
+      function applyLite(){
+        try{
+          var dpr = window.devicePixelRatio || 1;
+          renderer.setPixelRatio(Math.min(dpr, PR_STEPS[prIdx]));
+          renderer.setSize(window.innerWidth, window.innerHeight);
+        }catch(e){}
+      }
+      try{
+        renderer.shadowMap.type = THREE.PCFShadowMap;
+        if(typeof sun !== 'undefined' && sun && sun.shadow){
+          sun.shadow.mapSize.set(1024, 1024);
+          if(sun.shadow.map){ sun.shadow.map.dispose(); sun.shadow.map = null; }
+        }
+        if(typeof camera !== 'undefined' && camera){ camera.far = 200; camera.updateProjectionMatrix(); }
+      }catch(e){}
+      applyLite();
+      window.addEventListener('resize', function(){ setTimeout(applyLite, 60); });
+      /* medidor de fluidez: se o FPS ficar baixo, alivia sozinho */
+      var frames = 0, acc = 0, lastCheck = performance.now();
+      (function fpsWatch(){
+        requestAnimationFrame(fpsWatch);
+        var now = performance.now();
+        frames++; acc += now - lastCheck; lastCheck = now;
+        if(acc >= 3000){
+          var fps = frames / (acc / 1000);
+          frames = 0; acc = 0;
+          if(fps < 26){
+            if(prIdx < PR_STEPS.length - 1){ prIdx++; applyLite(); }
+            else if(!shadowsOff){
+              shadowsOff = true;
+              try{
+                renderer.shadowMap.enabled = false;
+                scene.traverse(function(o){ if(o.material) o.material.needsUpdate = true; });
+              }catch(e){}
+            }
+          }
+        }
+      })();
+
+      /* ---------- 2. mundo maior (raio 60) ---------- */
+      try{ ISLAND_R = 60; }catch(e){}
+      try{
+        var ext = new THREE.Mesh(
+          new THREE.CircleGeometry(64, 48),
+          new THREE.MeshStandardMaterial({ color:0x7cc463, roughness:1, flatShading:true })
+        );
+        ext.rotation.x = -Math.PI/2; ext.position.y = -0.04; ext.receiveShadow = true;
+        world.add(ext);
+        var extSand = new THREE.Mesh(
+          new THREE.RingGeometry(60.5, 64, 48),
+          new THREE.MeshStandardMaterial({ color:0xf0dcab, roughness:1, flatShading:true })
+        );
+        extSand.rotation.x = -Math.PI/2; extSand.position.y = -0.03; extSand.receiveShadow = true;
+        world.add(extSand);
+      }catch(e){}
+      var LIM = 58;
+      var _collidePrev = collide;
+      collide = function(p){
+        if(p.inShopInterior || p.inside){ _collidePrev(p); return; }
+        p.x = Math.max(-LIM, Math.min(LIM, p.x));
+        p.z = Math.max(-LIM, Math.min(LIM, p.z));
+        var d = Math.hypot(p.x, p.z);
+        if(d > LIM + 1){ p.x *= (LIM + 1)/d; p.z *= (LIM + 1)/d; }
+        if(!p.inBoat && typeof POND !== 'undefined'){
+          var pd = Math.hypot(p.x - POND.x, p.z - POND.z);
+          if(pd < POND.r + 0.35 && pd > 0.01){ var push = (POND.r + 0.35)/pd; p.x = POND.x + (p.x - POND.x)*push; p.z = POND.z + (p.z - POND.z)*push; }
+        }
+        if(typeof colliders !== 'undefined'){
+          for(var i = 0; i < colliders.length; i++){
+            var c = colliders[i]; if(!c.r) continue;
+            var dx = p.x - c.x, dz = p.z - c.z, cd = Math.hypot(dx, dz), min = c.r + 0.42;
+            if(cd < min && cd > 0.001){ p.x = c.x + dx/cd*min; p.z = c.z + dz/cd*min; }
+          }
+        }
+        if(typeof animals !== 'undefined'){
+          animals.forEach(function(a){
+            if(a.inside !== p.inside) return;
+            var r = a.kind === 'cow' ? 1.15 : 0.55;
+            var dx = p.x - a.x, dz = p.z - a.z, dd = Math.hypot(dx, dz);
+            if(dd < r + 0.4 && dd > 0.001){ p.x = a.x + dx/dd*(r + 0.4); p.z = a.z + dz/dd*(r + 0.4); }
+          });
+        }
+      };
+      var _spotPrev = (typeof spotFree === 'function') ? spotFree : null;
+      if(_spotPrev){
+        spotFree = function(x, z, r){
+          if(typeof P1 !== 'undefined' && P1.inside) return _spotPrev(x, z, r);
+          if(Math.abs(x) > LIM - 1.2 || Math.abs(z) > LIM - 1.2) return false;
+          if(typeof POND !== 'undefined' && Math.hypot(x - POND.x, z - POND.z) < POND.r + 0.7) return false;
+          if(typeof colliders !== 'undefined'){
+            for(var i = 0; i < colliders.length; i++){ var c = colliders[i]; if(c.r && Math.hypot(x - c.x, z - c.z) < c.r + r) return false; }
+          }
+          return true;
+        };
+      }
+
+      /* ---------- 3. cada animal no seu lugar, sem amontoar ---------- */
+      var ZONES = {
+        cow:     { x:-21,  z:17,   r:4.6 },
+        pig:     { x:-30,  z:28,   r:4.2 },
+        chicken: { x:24,   z:-16.5, r:4.0 },
+        dog:     { x:1,    z:7,    r:8.0 },
+        cat:     { x:-3,   z:0,    r:13.0 },
+        duck:    null /* pato: anel na beira do lago */
+      };
+      var SLOTS = [[0,0],[1.7,0.9],[-1.7,0.7],[0.9,-1.6],[-1.0,-1.5],[2.6,-0.7],[-2.6,-0.8],[0.2,2.2]];
+      function zoneOf(a){
+        if(a.kind === 'duck' && typeof POND !== 'undefined') return { x:POND.x, z:POND.z, r:POND.r + 2.6, ring:true };
+        return ZONES[a.kind] || null;
+      }
+      function keepAnimalsPlaced(){
+        if(typeof animals === 'undefined' || !animals.length) return;
+        if(typeof G !== 'undefined' && G.mode === 'guest') return;
+        var counts = {};
+        animals.forEach(function(a){
+          if(a.inside) return;
+          var zn = zoneOf(a); if(!zn) return;
+          var idx = counts[a.kind] || 0; counts[a.kind] = idx + 1;
+          var off = SLOTS[idx % SLOTS.length];
+          if(!a._zoneInit){
+            a._zoneInit = true;
+            if(zn.ring){
+              var ang = (idx / 3) * Math.PI * 1.2 + 0.6;
+              a.x = zn.x + Math.cos(ang) * zn.r; a.z = zn.z + Math.sin(ang) * zn.r;
+            } else {
+              a.x = zn.x + off[0]; a.z = zn.z + off[1];
+            }
+            a.tx = a.x; a.tz = a.z;
+            if(a.mesh){ a.mesh.position.x = a.x; a.mesh.position.z = a.z; }
+            return;
+          }
+          /* alvo sempre dentro da própria zona */
+          if(zn.ring){
+            var pd = Math.hypot(a.tx - zn.x, a.tz - zn.z);
+            if(pd < POND.r + 0.7 || pd > POND.r + 4.6){
+              var pa = Math.atan2(a.tz - zn.z, a.tx - zn.x);
+              a.tx = zn.x + Math.cos(pa) * zn.r; a.tz = zn.z + Math.sin(pa) * zn.r;
+            }
+          } else {
+            var dx = a.tx - zn.x, dz = a.tz - zn.z, dd = Math.hypot(dx, dz);
+            if(dd > zn.r){ a.tx = zn.x + dx/dd * zn.r; a.tz = zn.z + dz/dd * zn.r; }
+            var px = a.x - zn.x, pz = a.z - zn.z, pp = Math.hypot(px, pz);
+            if(pp > zn.r + 9){ a.x = zn.x + px/pp * (zn.r + 1); a.z = zn.z + pz/pp * (zn.r + 1); }
+          }
+        });
+        /* separação: ninguém em cima de ninguém */
+        for(var i = 0; i < animals.length; i++){
+          for(var j = i + 1; j < animals.length; j++){
+            var A = animals[i], B = animals[j];
+            if(A.inside || B.inside || A.inside !== B.inside) continue;
+            var dx = B.x - A.x, dz = B.z - A.z, d = Math.hypot(dx, dz);
+            var minD = (A.kind === 'cow' || B.kind === 'cow') ? 1.7 : 1.15;
+            if(d < minD && d > 0.001){
+              var push = (minD - d) / 2;
+              A.x -= dx/d * push; A.z -= dz/d * push;
+              B.x += dx/d * push; B.z += dz/d * push;
+            }
+          }
+        }
+      }
+      setInterval(keepAnimalsPlaced, 700);
+
+      /* ---------- 4. personagens: corpo arredondado, ele e ela ---------- */
+      function restoreBody(p){
+        try{
+          if(!p || !p.mesh || !p.mesh.userData.inner) return;
+          var inner = p.mesh.userData.inner;
+          var holder = inner.userData.kenneyChar;
+          if(holder){
+            inner.remove(holder);
+            inner.userData.kenneyChar = null;
+            var rod = p.mesh.userData.rod;
+            inner.children.forEach(function(c){ if(c !== rod) c.visible = true; });
+          }
+        }catch(e){}
+      }
+      var restoreTimer = setInterval(function(){ restoreBody(window.P1); restoreBody(window.P2); }, 800);
+      setTimeout(function(){ clearInterval(restoreTimer); }, 100000);
+      function styleGender(){
+        try{
+          if(typeof mat !== 'function') return;
+          /* ELE — ombros largos e boné azul */
+          var u1 = P1.mesh.userData, in1 = u1.inner;
+          if(in1 && !in1.userData.genderDone){
+            in1.userData.genderDone = true;
+            P1.mesh.scale.set(0.88, 1.09, 0.90);
+            if(in1.children[4]) in1.children[4].scale.set(1.16, 1, 0.98); /* peito */
+            if(u1.armL) u1.armL.position.x = -0.44;
+            if(u1.armR) u1.armR.position.x = 0.44;
+            if(u1.headG){
+              var capM = mat(0x2f6fb2, 0.85);
+              var dome = new THREE.Mesh(new THREE.SphereGeometry(0.325, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), capM);
+              dome.position.y = 0.045; dome.scale.set(0.97, 0.9, 1.0); u1.headG.add(dome);
+              var brim = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.23, 0.035, 10), capM);
+              brim.position.set(0, 0.10, 0.30); brim.scale.set(1.15, 1, 0.85); u1.headG.add(brim);
+            }
+          }
+          /* ELA — saia, lacinho e proporções femininas */
+          var u2 = P2.mesh.userData, in2 = u2.inner;
+          if(in2 && !in2.userData.genderDone){
+            in2.userData.genderDone = true;
+            P2.mesh.scale.set(0.80, 1.03, 0.85);
+            if(in2.children[3]) in2.children[3].scale.set(0.90, 1, 0.92); /* tronco */
+            if(in2.children[2]) in2.children[2].scale.set(1.13, 1, 1.06); /* quadril */
+            var skirt = new THREE.Mesh(new THREE.ConeGeometry(0.44, 0.36, 11, 1, true), mat(0xe85d8a, 0.9));
+            skirt.position.y = 0.52; in2.add(skirt);
+            var waist = new THREE.Mesh(new THREE.TorusGeometry(0.315, 0.035, 6, 12), mat(0xffd166, 0.7));
+            waist.position.y = 0.665; waist.rotation.x = Math.PI/2; in2.add(waist);
+            if(u2.headG){
+              var bowM = mat(0xe85d8a, 0.75);
+              [-1, 1].forEach(function(s){
+                var wing = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.16, 6), bowM);
+                wing.position.set(0.20 + s * 0.055, 0.30, 0.06);
+                wing.rotation.z = s * 1.85; u2.headG.add(wing);
+              });
+              var knot = new THREE.Mesh(new THREE.SphereGeometry(0.05, 7, 6), mat(0xffd166, 0.6));
+              knot.position.set(0.20, 0.30, 0.06); u2.headG.add(knot);
+            }
+          }
+        }catch(e){}
+      }
+      styleGender();
+      setTimeout(styleGender, 1500);
+
+      /* ---------- 5. passos fluidos ---------- */
+      if(typeof animatePlayer === 'function' && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)){
+        var _animatePrev = animatePlayer;
+        animatePlayer = function(p, dt, t){
+          var pose = (p.pose && performance.now() < p.poseUntil) ? p.pose : null;
+          if(pose){ _animatePrev(p, dt, t); return; }
+          var dx = p.x - p.mesh.position.x, dz = p.z - p.mesh.position.z;
+          var disp = Math.hypot(dx, dz);
+          var effSpeed = Math.max(p.speed || 0, dt > 0 ? Math.min(7, disp / dt) : 0);
+          var moving = disp > 0.02 || (p.speed || 0) > 0.2;
+          p.mesh.position.x = p.x; p.mesh.position.z = p.z;
+          var inner = p.mesh.userData.inner, u = p.mesh.userData;
+          if(!inner || !u.armL){ _animatePrev(p, dt, t); return; }
+          var k = 1 - Math.exp(-dt * 15);           /* suavização sem tranco */
+          if(moving){
+            p._phase = (p._phase || 0) + dt * (3.0 + effSpeed * 1.35);
+            p.walkPhase = p._phase;
+            var sw = Math.sin(p._phase);
+            var targets = {
+              legL: -sw * 0.62, legR: sw * 0.62,
+              armL: sw * 0.50, armR: -sw * 0.50
+            };
+            if(u.legL) u.legL.rotation.x += (targets.legL - u.legL.rotation.x) * k;
+            if(u.legR) u.legR.rotation.x += (targets.legR - u.legR.rotation.x) * k;
+            u.armL.rotation.x += (targets.armL - u.armL.rotation.x) * k;
+            u.armR.rotation.x += (targets.armR - u.armR.rotation.x) * k;
+            var bobT = Math.abs(Math.cos(p._phase)) * 0.055;
+            inner.position.y += (bobT - inner.position.y) * k;
+            inner.rotation.x += ((0.055 * Math.min(1, effSpeed / 6)) - inner.rotation.x) * k;
+            inner.rotation.z = Math.sin(p._phase) * 0.04;
+            if(u.headG) u.headG.rotation.x = Math.sin(p._phase * 2) * 0.03;
+          } else {
+            if(u.legL) u.legL.rotation.x += (0 - u.legL.rotation.x) * k;
+            if(u.legR) u.legR.rotation.x += (0 - u.legR.rotation.x) * k;
+            u.armL.rotation.x += (0 - u.armL.rotation.x) * k;
+            u.armR.rotation.x += (0 - u.armR.rotation.x) * k;
+            inner.position.y += ((Math.sin(t * 1.8 + (p._phase || 0)) * 0.02) - inner.position.y) * k;
+            inner.rotation.x += (0 - inner.rotation.x) * k;
+            inner.rotation.z *= 0.85;
+            if(u.headG) u.headG.rotation.x *= 0.9;
+          }
+          var targetRy = p.ry, diff = targetRy - p.mesh.rotation.y;
+          while(diff > Math.PI) diff -= Math.PI * 2;
+          while(diff < -Math.PI) diff += Math.PI * 2;
+          p.mesh.rotation.y += diff * Math.min(1, dt * 10);
+        };
+      }
+
+      setTimeout(function(){
+        if(typeof toast === 'function') toast('Mundinho mais leve e maior: cada bichinho no seu lugar, e vocês de visual novo — ele de boné, ela de saia e lacinho, andando bem mais fluido!');
+      }, 2600);
+    }catch(e){}
+  })();
+
+  </script>
 </body>
 </html>

@@ -5304,5 +5304,318 @@
     setTimeout(function(){ if(G.started) toast('Mundinho v6: mundo quadrado, 1ª pessoa no ícone da câmera, música no ícone da nota e ciclo de 8 min de dia / 5 min de noite.'); }, 2500);
   })();
   </script>
+  <script>
+  /* ============================================================
+     v7 — Pacotes do Jorge: Kenney Cube Pets + Kenney Mini Forest (CC0)
+     Modelos GLB reais extraídos dos .zip que ele anexou, em
+     assets/kenney/pets/ e assets/kenney/forest/ (com os colormap.png
+     originais dos pacotes como textura). Um mini-loader GLB próprio
+     lê os arquivos e troca os visuais: bichinhos da fazenda, árvores,
+     pedras, cerca e arbusto ganham os modelos dos pacotes; visitantes
+     novos (coelhinho, raposinha, pandinha, abelhinha e peixinho no
+     lago) passeiam pelo mundinho; e o painel Construir ganha itens
+     novos da floresta: Tenda, Ponte, Bandeira, Alvo, Pedras e Graminha.
+     Se algum arquivo falhar ao carregar, o visual antigo continua.
+     ============================================================ */
+  (function(){
+    'use strict';
+    try{
+      if(typeof THREE === 'undefined' || typeof world === 'undefined') return;
+
+      /* ---------- mini-loader GLB (glTF binário) ---------- */
+      var COMP = { 5120:[Int8Array,1], 5121:[Uint8Array,1], 5122:[Int16Array,2], 5123:[Uint16Array,2], 5125:[Uint32Array,4], 5126:[Float32Array,4] };
+      var NCOMP = { SCALAR:1, VEC2:2, VEC3:3, VEC4:4, MAT2:4, MAT3:9, MAT4:16 };
+      function readAccessor(json, bin, idx){
+        var acc = json.accessors[idx];
+        var bv = json.bufferViews[acc.bufferView];
+        var comp = COMP[acc.componentType]; if(!comp) return null;
+        var n = NCOMP[acc.type] || 1;
+        var count = acc.count, itemBytes = comp[1] * n;
+        var stride = bv.byteStride || itemBytes;
+        var start = (bv.byteOffset || 0) + (acc.byteOffset || 0);
+        if(stride === itemBytes){
+          return new comp[0](bin.buffer, bin.byteOffset + start, count * n);
+        }
+        var out = new comp[0](count * n);
+        for(var i = 0; i < count; i++){
+          var src = new comp[0](bin.buffer, bin.byteOffset + start + i * stride, n);
+          out.set(src, i * n);
+        }
+        return out;
+      }
+      function buildGLB(buf, tex){
+        var dv = new DataView(buf);
+        if(dv.getUint32(0, true) !== 0x46546C67) throw new Error('GLB inválido');
+        var jsonLen = dv.getUint32(12, true);
+        var json = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 20, jsonLen)));
+        var off = 20 + jsonLen, bin = null;
+        if(off + 8 <= buf.byteLength){
+          var blen = dv.getUint32(off, true);
+          bin = new Uint8Array(buf, off + 8, blen);
+        }
+        var meshCache = {};
+        function buildMesh(mi){
+          if(meshCache[mi]) return meshCache[mi];
+          var grp = new THREE.Group();
+          (json.meshes[mi].primitives || []).forEach(function(prim){
+            var geo = new THREE.BufferGeometry();
+            var at = prim.attributes || {};
+            if(at.POSITION !== undefined){ var p = readAccessor(json, bin, at.POSITION); if(p) geo.setAttribute('position', new THREE.BufferAttribute(p, 3)); }
+            if(at.NORMAL !== undefined){ var nrm = readAccessor(json, bin, at.NORMAL); if(nrm) geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3)); }
+            if(at.TEXCOORD_0 !== undefined){ var uv = readAccessor(json, bin, at.TEXCOORD_0); if(uv) geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); }
+            if(prim.indices !== undefined && prim.indices !== null){ var ix = readAccessor(json, bin, prim.indices); if(ix) geo.setIndex(new THREE.BufferAttribute(ix, 1)); }
+            var mdef = (json.materials && prim.material !== undefined) ? json.materials[prim.material] : null;
+            var mopts = { roughness: 0.92, metalness: 0 };
+            if(tex) mopts.map = tex;
+            if(mdef){
+              if(mdef.doubleSided) mopts.side = THREE.DoubleSide;
+              var pbr = mdef.pbrMetallicRoughness || {};
+              if(pbr.baseColorFactor) mopts.color = new THREE.Color(pbr.baseColorFactor[0], pbr.baseColorFactor[1], pbr.baseColorFactor[2]);
+              if(typeof pbr.roughnessFactor === 'number') mopts.roughness = pbr.roughnessFactor;
+            }
+            var mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial(mopts));
+            mesh.castShadow = true;
+            grp.add(mesh);
+          });
+          meshCache[mi] = grp;
+          return grp;
+        }
+        function buildNode(ni){
+          var nd = json.nodes[ni];
+          var o = new THREE.Group();
+          if(nd.matrix){
+            var m = new THREE.Matrix4().fromArray(nd.matrix);
+            m.decompose(o.position, o.quaternion, o.scale);
+          } else {
+            if(nd.translation) o.position.fromArray(nd.translation);
+            if(nd.rotation) o.quaternion.fromArray(nd.rotation);
+            if(nd.scale) o.scale.fromArray(nd.scale);
+          }
+          if(nd.mesh !== undefined && nd.mesh !== null) o.add(buildMesh(nd.mesh).clone(true));
+          (nd.children || []).forEach(function(c){ o.add(buildNode(c)); });
+          return o;
+        }
+        var root = new THREE.Group();
+        var sceneDef = (json.scenes && json.scenes[json.scene || 0]) || { nodes: [] };
+        (sceneDef.nodes || []).forEach(function(ni){ root.add(buildNode(ni)); });
+        root.updateMatrixWorld(true);
+        var box = new THREE.Box3().setFromObject(root);
+        var size = box.getSize(new THREE.Vector3());
+        return { root: root, h: size.y || 1, w: Math.max(size.x, size.z) || 1, minY: box.min.y, cx: (box.min.x + box.max.x) / 2, cz: (box.min.z + box.max.z) / 2 };
+      }
+      function loadPack(pack, files){
+        return new Promise(function(resolve){
+          var texUrl = 'assets/kenney/' + pack + '/colormap.png';
+          new THREE.TextureLoader().load(texUrl, function(tex){
+            tex.flipY = false;
+            if('colorSpace' in tex && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+            else if('encoding' in tex && THREE.sRGBEncoding) tex.encoding = THREE.sRGBEncoding;
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            var out = {}, pending = files.length;
+            if(!pending){ resolve(out); return; }
+            files.forEach(function(f){
+              fetch('assets/kenney/' + pack + '/' + f + '.glb').then(function(r){
+                if(!r.ok) throw new Error('http ' + r.status);
+                return r.arrayBuffer();
+              }).then(function(buf){
+                try{ out[f] = buildGLB(buf, tex); }catch(e){ /* modelo quebrado: ignora */ }
+              }).catch(function(){}).then(function(){
+                if(--pending === 0) resolve(out);
+              });
+            });
+          }, undefined, function(){ resolve({}); });
+        });
+      }
+      function instantiate(tpl, target, byWidth){
+        if(!tpl) return null;
+        var inner = tpl.root.clone(true);
+        var s = byWidth ? target / tpl.w : target / tpl.h;
+        inner.scale.setScalar(s);
+        inner.position.set(-tpl.cx * s, -tpl.minY * s, -tpl.cz * s);
+        var wrap = new THREE.Group(); wrap.add(inner);
+        var holder = new THREE.Group(); holder.add(wrap);
+        holder.userData.inner = wrap;
+        holder.traverse(function(o){ if(o.isMesh) o.castShadow = true; });
+        return holder;
+      }
+
+      var TPL = {};
+      function tpl(pack, f){ return TPL[pack + '/' + f] || null; }
+
+      /* ---------- bichinhos da fazenda com o modelo do Cube Pets ---------- */
+      var PET_FOR_KIND = {
+        cat:     { f: 'animal-cat',   h: 0.85 },
+        chicken: { f: 'animal-chick', h: 0.62 },
+        cow:     { f: 'animal-cow',   h: 1.30 },
+        dog:     { f: 'animal-dog',   h: 0.80 },
+        pig:     { f: 'animal-pig',   h: 0.85 }
+      };
+      function kenneyfy(a){
+        try{
+          if(!a || !a.mesh || a.mesh.userData.kenney) return;
+          var cfg = PET_FOR_KIND[a.kind]; if(!cfg) return; /* patinho: o pacote não tem pato, fica o modelo do jogo */
+          var t = tpl('pets', cfg.f); if(!t) return;
+          var holder = instantiate(t, cfg.h); if(!holder) return;
+          var old = a.mesh;
+          holder.position.copy(old.position);
+          holder.rotation.copy(old.rotation);
+          holder.scale.copy(old.scale);
+          holder.userData.kenney = true;
+          if(old.parent) old.parent.remove(old);
+          world.add(holder);
+          a.mesh = holder;
+        }catch(e){}
+      }
+      if(typeof addAnimal === 'function'){
+        var _addAnimalK = addAnimal;
+        addAnimal = function(kind, x, z, opts){
+          var a = _addAnimalK(kind, x, z, opts);
+          kenneyfy(a);
+          return a;
+        };
+      }
+      setInterval(function(){
+        try{ if(typeof animals !== 'undefined') animals.forEach(kenneyfy); }catch(e){}
+      }, 1500);
+
+      /* ---------- visitantes novos do Cube Pets ---------- */
+      var wilds = [];
+      function addWild(file, h, x, z, speed){
+        var t = tpl('pets', file); if(!t) return;
+        var holder = instantiate(t, h); if(!holder) return;
+        holder.position.set(x, 0, z);
+        world.add(holder);
+        wilds.push({ m: holder, x: x, z: z, tx: x, tz: z, ry: Math.random() * 6.28, sp: speed, pickAt: 0, ph: Math.random() * 6 });
+      }
+      var bee = null, fishK = null;
+      function addBeeAndFish(){
+        var tb = tpl('pets', 'animal-bee');
+        if(tb){ bee = instantiate(tb, 0.34); if(bee){ bee.position.set(8, 1.25, -8); world.add(bee); } }
+        var tf = tpl('pets', 'animal-fish');
+        if(tf && typeof POND !== 'undefined'){ fishK = instantiate(tf, 0.42); if(fishK){ world.add(fishK); } }
+      }
+      var lastK = performance.now();
+      (function wildLoop(){
+        requestAnimationFrame(wildLoop);
+        var now = performance.now();
+        var dt = Math.min(0.05, (now - lastK) / 1000); lastK = now;
+        var t = now / 1000;
+        try{
+          wilds.forEach(function(w){
+            if(now > w.pickAt){
+              w.pickAt = now + 3500 + Math.random() * 4500;
+              var ang = Math.random() * Math.PI * 2, d = 6 + Math.random() * 26;
+              w.tx = Math.cos(ang) * d; w.tz = Math.sin(ang) * d;
+              if(typeof POND !== 'undefined' && Math.hypot(w.tx - POND.x, w.tz - POND.z) < POND.r + 2){ w.tx = -w.tx; w.tz = -w.tz; }
+            }
+            var dx = w.tx - w.x, dz = w.tz - w.z, dd = Math.hypot(dx, dz);
+            if(dd > 0.5){
+              w.x += dx / dd * w.sp * dt; w.z += dz / dd * w.sp * dt;
+              var want = Math.atan2(dx, dz), diff = want - w.ry;
+              while(diff > Math.PI) diff -= Math.PI * 2;
+              while(diff < -Math.PI) diff += Math.PI * 2;
+              w.ry += diff * Math.min(1, dt * 5);
+              w.m.userData.inner.position.y = Math.abs(Math.sin(t * 7 + w.ph)) * 0.05;
+            }
+            w.m.position.set(w.x, 0, w.z);
+            w.m.rotation.y = w.ry;
+          });
+          if(bee){
+            var ba = t * 0.45;
+            bee.position.set(Math.cos(ba) * 13, 1.25 + Math.sin(t * 2.2) * 0.3, Math.sin(ba) * 13);
+            bee.rotation.y = -ba;
+          }
+          if(fishK && typeof POND !== 'undefined'){
+            var fa = t * 0.5, fr = POND.r * 0.45;
+            fishK.position.set(POND.x + Math.cos(fa) * fr, 0.10 + Math.sin(t * 1.7) * 0.04, POND.z + Math.sin(fa) * fr);
+            fishK.rotation.y = -fa + Math.PI / 2;
+          }
+        }catch(e){}
+      })();
+
+      /* ---------- cenário Mini Forest: troca nativos e futuros ---------- */
+      function swapRemovable(e, t, target, byWidth){
+        try{
+          var old = e.obj; if(!old || old.userData.kenney || !t) return;
+          var holder = instantiate(t, target, byWidth); if(!holder) return;
+          holder.position.copy(old.position);
+          if(e.type === 'rock') holder.position.y = 0;
+          holder.rotation.copy(old.rotation);
+          holder.scale.copy(old.scale);
+          holder.userData.kenney = true;
+          if(old.parent) old.parent.remove(old);
+          world.add(holder);
+          e.obj = holder;
+        }catch(err){}
+      }
+      function applyForest(){
+        var tTree = tpl('forest', 'tree'), tHigh = tpl('forest', 'tree-high'),
+            tRock = tpl('forest', 'rocks-low'), tPlant = tpl('forest', 'plant');
+        if(typeof registerRemovable === 'function' && registerRemovable.list){
+          registerRemovable.list.forEach(function(e){
+            if(e.type === 'tree') swapRemovable(e, Math.random() > 0.5 ? tTree : tHigh, 3.3);
+            else if(e.type === 'rock') swapRemovable(e, Math.random() > 0.5 ? tRock : tpl('forest', 'rocks-high'), 0.9);
+            else if(e.type === 'bush') swapRemovable(e, tPlant, 0.75);
+          });
+        }
+        if(tTree){ var _mt = makeTree; makeTree = function(scale){ var g = instantiate(tTree, 3.3); if(g){ g.scale.setScalar(scale || 1); return g; } return _mt(scale); }; }
+        if(tHigh){ var _mpt = makePuffTree; makePuffTree = function(scale){ var g = instantiate(tHigh, 3.6); if(g){ g.scale.setScalar(scale || 1); return g; } return _mpt(scale); }; }
+        if(tRock){ var _mr = makeRock; makeRock = function(scale){ var g = instantiate(tRock, 0.95); if(g){ var s = scale || 1; g.scale.set(s, s * 0.8, s); return g; } return _mr(scale); }; }
+        if(tPlant){ var _mb = makeBush; makeBush = function(){ return instantiate(tPlant, 0.8) || _mb(); }; }
+        var tFence = tpl('forest', 'fence');
+        if(tFence){ var _mf = makeFence; makeFence = function(){ return instantiate(tFence, 0.95) || _mf(); }; }
+        /* arqueiro da floresta decorando o mercadinho */
+        var tArcher = tpl('forest', 'character-archer');
+        if(tArcher && typeof STALL !== 'undefined'){
+          var ar = instantiate(tArcher, 1.75);
+          if(ar){ ar.position.set(STALL.x + 3.4, 0, STALL.z + 2.6); ar.rotation.y = -0.7; world.add(ar); }
+        }
+        /* itens novos no painel Construir */
+        var NEW = [
+          { id: 'ktent',   name: 'Tenda',          cost: 30, cur: 'coin', swatch: '#e2725b', build: function(){ return instantiate(tpl('forest', 'tent'), 2.3); } },
+          { id: 'kbridge', name: 'Ponte',          cost: 25, cur: 'coin', swatch: '#b07a4f', build: function(){ return instantiate(tpl('forest', 'bridge'), 3.4, true); } },
+          { id: 'kflag',   name: 'Bandeira',       cost: 8,  swatch: '#e85d5d', build: function(){ return instantiate(tpl('forest', 'flag'), 2.3); } },
+          { id: 'ktarget', name: 'Alvo',           cost: 12, swatch: '#d95f4b', build: function(){ return instantiate(tpl('forest', 'target'), 1.5); } },
+          { id: 'kstones', name: 'Pedras',         cost: 4,  swatch: '#9aa0a3', build: function(){ return instantiate(tpl('forest', 'stones'), 1.7, true); } },
+          { id: 'kpatch',  name: 'Graminha',       cost: 3,  swatch: '#6fbf5e', build: function(){ return instantiate(tpl('forest', 'patch-grass'), 2.4, true); } }
+        ];
+        var added = false;
+        NEW.forEach(function(it){ if(!itemById[it.id]){ ITEMS.push(it); itemById[it.id] = it; added = true; } });
+        if(added && typeof buildToolbar === 'function'){ buildToolbar(); if(typeof selectItem === 'function') selectItem(null); }
+        if(typeof itemRadius === 'function'){
+          var _irK = itemRadius;
+          itemRadius = function(id){
+            if(id === 'ktent') return 1.7;
+            if(id === 'kbridge') return 1.8;
+            if(id === 'kflag') return 0.4;
+            if(id === 'ktarget') return 0.7;
+            if(id === 'kstones') return 0.9;
+            if(id === 'kpatch') return 0.01;
+            return _irK(id);
+          };
+        }
+      }
+
+      /* ---------- carrega os dois pacotes ---------- */
+      Promise.all([
+        loadPack('pets', ['animal-cat', 'animal-chick', 'animal-cow', 'animal-dog', 'animal-pig', 'animal-bunny', 'animal-fox', 'animal-panda', 'animal-bee', 'animal-fish']),
+        loadPack('forest', ['tree', 'tree-high', 'plant', 'rocks-low', 'rocks-high', 'stones', 'fence', 'tent', 'bridge', 'flag', 'target', 'patch-grass', 'character-archer'])
+      ]).then(function(res){
+        res[0] && Object.keys(res[0]).forEach(function(k){ TPL['pets/' + k] = res[0][k]; });
+        res[1] && Object.keys(res[1]).forEach(function(k){ TPL['forest/' + k] = res[1][k]; });
+        var nPets = res[0] ? Object.keys(res[0]).length : 0;
+        var nForest = res[1] ? Object.keys(res[1]).length : 0;
+        if(!nPets && !nForest) return;
+        try{ if(typeof animals !== 'undefined') animals.forEach(kenneyfy); }catch(e){}
+        if(nForest) applyForest();
+        if(nPets){ addWild('animal-bunny', 0.55, 10, -14, 1.1); addWild('animal-fox', 0.7, -16, -10, 1.5); addWild('animal-panda', 0.95, 18, 10, 0.7); addBeeAndFish(); }
+        window.KENNEY_PACKS = { pets: nPets, forest: nForest };
+        setTimeout(function(){
+          if(typeof toast === 'function') toast('Pacotes Kenney aplicados: bichinhos, árvores e cenário 3D novos — e itens novos no Construir (Tenda, Ponte, Bandeira…)!');
+        }, 1800);
+      }).catch(function(){});
+    }catch(e){}
+  })();
+  </script>
   </body>
 </html>
